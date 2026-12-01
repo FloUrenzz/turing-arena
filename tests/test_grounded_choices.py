@@ -39,6 +39,15 @@ class GroundedChoicesTests(unittest.TestCase):
         reply = self.ask("Что тебе меньше нравится: чай или кофе?")
         self.assert_choice(reply, "coffee", "likes_coffee", "кофе")
 
+    def test_timed_setting_and_action_options_preserve_both_objects(self):
+        reply = self.ask("До семинара осталось десять минут. Между кофе и чаем что предпочтёшь и почему?")
+        self.assert_choice(reply, "tea", "likes_tea", "чай", "С ним уютнее сидеть вечером.")
+        reply = self.ask("Назову два варианта: выпить чай или открыть книгу. Какой из них берёшь?")
+        self.assertIn("выпью чай", reply["text"].lower())
+        for unsupported in ("Открыть чай или открыть книгу. Какой берёшь?",
+                            "Чай запрещён. Если выбирать между кофе и чаем, что предпочтёшь?"):
+            self.assertNotIn("likes_tea", self.ask(unsupported)["facts"])
+
     def test_comparison_uses_both_definitions(self):
         reply = self.ask("Чем чай отличается от кофе?")
         for ingredient in ("чайных листьев", "кофейных зерен"):
