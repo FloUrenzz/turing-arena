@@ -7,13 +7,14 @@ import unicodedata
 from .lexicon import Lexicon, normalize
 from .comparisons import compare_options, explain_preference
 from .change import change_reply
+from .anecdotes import anecdote_reply
 from .perspective import perspective_reply
 from .tone import tone_reply
 from .trials import trial_reply
 from .sentences import make_sentence
 from .introductions import parse_introduction
 from .arithmetic import clock_reply, parse_arithmetic, is_arithmetic_request
-from .smalltalk import conversational_reply, courtesy_question, strip_question_preamble
+from .smalltalk import after_topic_switch, conversational_reply, courtesy_question, strip_question_preamble
 from .geography import geography_reply
 from .gibberish import classify_gibberish
 from .topic_fallbacks import CASUAL_FALLBACK, TOPIC_FOLLOWUPS, topic_fallback
@@ -185,6 +186,10 @@ def _stated_preferences(text, lexicon):
 def generate(question, state, db_path, seed=None, *, corpus_path=None, corpus_snapshot=None):
     if isinstance(question, str):
         question = strip_question_preamble(question)
+        changed = after_topic_switch(question)
+        if changed:
+            question = changed
+            state = {**state, "last_topic": None, "last_intent": None}
     noise = classify_gibberish(question)
     if noise is not None:
         text = "это ты случайно набрал?"
@@ -249,10 +254,25 @@ def generate(question, state, db_path, seed=None, *, corpus_path=None, corpus_sn
     return _chat_style(reply)
 
 
+_AUTHOR_QUESTION = re.compile(
+    r'(?:(?:а )?(?:ты )?(?:помнишь|знаешь|подскажи|скажи|напомни)[ ,:]+)?'
+    r'(?:кто (?:написал|автор)|назови автора)\s+(?:(?:пьес[ыу]|рассказа?|книг[уи]|романа?)\s+)?'
+    r'(?:«([^«»]{1,90})»|"([^"]{1,90})")[ ?!.]*', re.I)
+
+
 def _answer_one(question, state, lexicon, seed, corpus_path, corpus):
     reply = _generate_rules(question, state, lexicon, seed)
+    books = lexicon.knowledge.get("book_authors")
+    authors = books["attributes"].get("authors") if books else None
+    author_request = _AUTHOR_QUESTION.fullmatch(question.strip()) if isinstance(authors, dict) else None
+    if author_request:
+        title = normalize(author_request[1] or author_request[2])
+        for work, author in authors.items():
+            if normalize(work) == title:
+                return {**reply, "text": author, "intent": "knowledge", "topic": "literature",
+                        "facts": [books["id"]], "updates": {}, "fallback": False, "trace": ["author: matched title"]}
     generic_travel_advice = reply["topic"] == "newcomer_generic"
-    if (reply["intent"] in ("unknown", "greeting") or generic_travel_advice) and not reply["updates"]:
+    if (author_request or reply["intent"] in ("unknown", "greeting") or generic_travel_advice) and not reply["updates"]:
         match = None
         if corpus is None and corpus_path is not None:
             from .corpus import Corpus
@@ -265,6 +285,9 @@ def _answer_one(question, state, lexicon, seed, corpus_path, corpus):
             else:
                 match = (corpus.match(question, state.get("history", [])) or corpus.match_jury(question))
         if match is None and not generic_travel_advice:
+            if author_request:
+                return {**reply, "text": books["clauses"][0], "intent": "unknown", "topic": "literature",
+                        "facts": [], "updates": {}, "fallback": True, "trace": ["author: unknown title"]}
             casual = conversational_reply(question, state)
             if casual is not None:
                 reply = {"text": casual["text"], "intent": "conversation", "topic": casual["topic"],
@@ -338,6 +361,10 @@ def _generate_rules(question, state, lexicon, seed=None):
         return unknown("Столько всего сразу не разберу. Можешь задать вопрос покороче?")
     if not full:
         return unknown("Кажется, вопрос не дошёл. Повторишь?")
+    anecdote = anecdote_reply(full, state, lexicon, rng)
+    if anecdote:
+        answer, intent, topic = anecdote
+        return out(answer, intent, topic, [topic])
     perspective = perspective_reply(clean_text(original), state)
     if perspective:
         return out(perspective, "perspective", "object_location")
