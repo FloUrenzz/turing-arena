@@ -178,6 +178,74 @@ def is_arithmetic_request(text):
     return numeric_start and has_operator
 
 
+_CLOCK = r"(?P<hour>[01]?\d|2[0-3]):(?P<minute>[0-5]\d)"
+_DURATION = r"(?:(?:\d{1,3}|[а-я]+(?: [а-я]+){0,2}) (?:минут[ауы]?|час(?:а|ов)?)|час|полчаса|четверть часа)"
+_SCHEDULE = re.compile(
+    rf"(?:сейчас|на (?:[а-я]+ )?часах) {_CLOCK}\s*[,.;]\s*"
+    rf"(?P<event>[^,.!?;:]{{1,65}})\s*[.?,;]\s*(?P<ask>во сколько[^,.;!?]*|который будет час)\??")
+_EVENTS = (
+    ("отправится|отходит|отправляется|уедет", r"отправление|отъезд|он (?:отправится|уедет)"),
+    ("начнется|начинается|стартует", r"начало|старт|(?:он|она|оно) начнется"),
+    ("приедет|придет|прибудет", r"прибытие|(?:он|она) (?:приедет|прибудет|придет)"),
+)
+
+
+def _minutes(text):
+    idioms = {"час": 60, "полчаса": 30, "четверть часа": 15}
+    if text in idioms:
+        return idioms[text]
+    amount, unit = text.rsplit(" ", 1)
+    value = _small_integer(amount.split())
+    if value is not None and value <= 999:
+        return value * (60 if unit.startswith("час") else 1)
+    return None
+
+
+def clock_reply(text, prior_topic=None):
+    """Use an explicit clock and one offset; an elliptical shift needs a prior clock answer."""
+    query = text.strip().rstrip("?!.")
+    basic = re.fullmatch(rf"(?:сейчас|на часах) {_CLOCK}\s*[,.;]\s*"
+                         rf"(?:который (?:будет )?час|сколько будет времени) через (?P<delta>{_DURATION})", query)
+    scheduled = _SCHEDULE.fullmatch(query)
+    sign = 1
+    if basic:
+        base = int(basic["hour"]) * 60 + int(basic["minute"])
+        delta = basic["delta"]
+    elif scheduled:
+        base = int(scheduled["hour"]) * 60 + int(scheduled["minute"])
+        for verbs, reference in _EVENTS:
+            ask = scheduled["ask"]
+            if ask not in ("во сколько", "который будет час") and not re.fullmatch(rf"во сколько (?:{reference})", ask):
+                continue
+            phrase = scheduled["event"]
+            event = rf"(?:(?:[а-я-]+ )?(?:{verbs})|(?:{verbs}) [а-я-]+)"
+            offset = (re.fullmatch(rf"{event} через (?P<delta>{_DURATION})", phrase)
+                      or re.fullmatch(rf"через (?P<delta>{_DURATION}) (?:{event})", phrase))
+            if offset and not re.search(r"\b(?:не|неужели|если)\b", phrase):
+                delta = offset["delta"]
+                break
+        else:
+            return None
+    else:
+        earlier = re.fullmatch(r"clock:(\d{1,4})", prior_topic or "")
+        shift = re.fullmatch(rf"(?:а )?если (?:на |еще на )?(?P<delta>{_DURATION}) "
+                             r"(?P<direction>раньше|позже|позднее)(?:[, ]+во сколько(?: тогда)?)?", query)
+        if not (earlier and shift):
+            return None
+        base = int(earlier[1])
+        delta = shift["delta"]
+        sign = -1 if shift["direction"] == "раньше" else 1
+    minutes = _minutes(delta)
+    if minutes is None:
+        return None
+    days, value = divmod(base + sign * minutes, 24 * 60)
+    hour, minute = divmod(value, 60)
+    when = {1: ", уже на следующий день", -1: ", накануне"}.get(days, "")
+    if abs(days) > 1:
+        return None
+    return f"В {hour:02}:{minute:02}{when}", f"clock:{value}"
+
+
 def parse_arithmetic(text):
     """Return a safe expression or None; never select a substring of a story.
 

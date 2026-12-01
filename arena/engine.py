@@ -8,7 +8,7 @@ from .lexicon import Lexicon, normalize
 from .comparisons import compare_options
 from .sentences import make_sentence
 from .introductions import parse_introduction
-from .arithmetic import parse_arithmetic, is_arithmetic_request
+from .arithmetic import clock_reply, parse_arithmetic, is_arithmetic_request
 from .smalltalk import conversational_reply, courtesy_question, strip_question_preamble
 from .geography import geography_reply
 from .gibberish import classify_gibberish
@@ -351,6 +351,10 @@ def _generate_rules(question, state, lexicon, seed=None):
             return out(text, "text")
         return unknown("Укажи слово или фразу в кавычках, чтобы я не перепутал границы.")
 
+    clock = clock_reply(full, previous_topic if state.get("last_intent") == "clock" else None)
+    if clock is not None:
+        answer, clock_topic = clock
+        return out(answer, "clock", clock_topic)
     expression = parse_arithmetic(original)
     if expression is not None:
         try:

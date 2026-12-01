@@ -1,11 +1,25 @@
 import decimal
 import unittest
 
-from arena.arithmetic import is_arithmetic_request, parse_arithmetic
+from arena.arithmetic import clock_reply, is_arithmetic_request, parse_arithmetic
 from arena.engine import calculate
 
 
 class ArithmeticLanguageChecks(unittest.TestCase):
+    def test_clock_offsets_and_dialogue_shifts(self):
+        self.assertEqual(clock_reply("на станционных часах 23:53, автобус приедет через семнадцать минут. во сколько прибытие?"),
+                         ("В 00:10, уже на следующий день", "clock:10"))
+        self.assertEqual(clock_reply("а если на четверть часа раньше?", "clock:10")[0], "В 23:55, накануне")
+        self.assertEqual(clock_reply("а если на 13 минут раньше?", "clock:10"), ("В 23:57, накануне", "clock:1437"))
+        self.assertEqual(clock_reply("сейчас 9:07. через полчаса начнется лекция. во сколько начало?")[0], "В 09:37")
+
+    def test_clock_requires_matching_event_and_unambiguous_offset(self):
+        for q in ("а если на 7 минут позже?", "сейчас 25:00. который будет час через 20 минут?",
+                  "сейчас 13:31, поезд отправится через 8 минут. во сколько начало?",
+                  "сейчас 13:31, поезд не отправится через 8 минут. во сколько отправление?",
+                  "сейчас 13:31, автобус приедет через 8 или 9 минут. во сколько прибытие?"):
+            self.assertIsNone(clock_reply(q))
+
     def result(self, text):
         expression = parse_arithmetic(text)
         self.assertIsNotNone(expression, text)
