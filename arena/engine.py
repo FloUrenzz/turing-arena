@@ -5,6 +5,7 @@ import re
 import unicodedata
 
 from .lexicon import Lexicon, normalize
+from .comparisons import compare_options
 from .introductions import parse_introduction
 from .arithmetic import parse_arithmetic, is_arithmetic_request
 from .smalltalk import conversational_reply, strip_question_preamble
@@ -402,6 +403,9 @@ def _generate_rules(question, state, db_path, seed=None):
     if re.match(r"^(?:привет|здравствуй|добрый день|добрый вечер)\b", full):
         return out("Привет! Что обсудим?", "greeting")
 
+    comparison = compare_options(full, lexicon, rng)
+    if comparison is not None:
+        return out(*comparison)
     clauses = re.split(r"[,;.!]\s*(?:а\s+|но\s+)?(?=\S)", focus)
     personal = next((clause for clause in reversed(clauses) if re.search(r"\bты\b|тебе|любишь|предпочитаешь", clause)), focus)
     personal = re.sub(r"[«\"'][^»\"']*[»\"']", "", personal)
@@ -459,16 +463,8 @@ def _generate_rules(question, state, db_path, seed=None):
         preference = True
     if bare_topic and personal_concepts and prior_preference:
         preference = True
-    if choice and len(personal_concepts) >= 2:
-        facts = [lexicon.fact("likes", cid) for cid in personal_concepts]
-        if any(fact is None for fact in facts):
-            return unknown("Не со всеми вариантами знаком, выбирать наугад не хочется.")
-        best = max(facts, key=lambda fact: fact["value"] or 0)
-        if best["value"] <= 0:
-            return out("Из этого ничего особенно не хочется.", "choice", facts=[fact["id"] for fact in facts])
-        phrasing = rng.choice(["Я бы выбрал " + lexicon.noun(best["object"]),
-                               "Скорее " + lexicon.noun(best["object"], "lemma")])
-        return out(phrasing + ".", "choice", best["object"], [best["id"]])
+    if choice and ("или" in full.split() or len(personal_concepts) >= 2):
+        return unknown("Тут всё зависит от того, что именно сравниваем.")
     if preference and len(personal_concepts) == 1 and not current_activity:
         cid = personal_concepts[0]
         fact = lexicon.fact("likes", cid)

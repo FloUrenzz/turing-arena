@@ -31,6 +31,7 @@ class Lexicon:
                 self.forms.setdefault(normalize(row["form"]), set()).add(row["concept"])
             for key, item in self.concepts.items():
                 self.forms.setdefault(normalize(item["lemma"]), set()).add(key)
+                self.forms.setdefault(normalize(item["acc"]), set()).add(key)
             self.facts = [dict(row) for row in connection.execute("SELECT * FROM facts")]
             self.groups = {}
             for row in connection.execute("SELECT * FROM groups"):
@@ -49,6 +50,21 @@ class Lexicon:
         for form, ids in self.forms.items():
             if " " not in form and len(form) >= 7:
                 self.stems.setdefault(stem(form), set()).update(ids)
+        self.oblique_forms = {}
+        for concept, record in self.concepts.items():
+            lemma, acc = normalize(record["lemma"]), normalize(record["acc"])
+            if not re.fullmatch("[а-я]+", lemma):
+                continue
+            # A stored accusative distinguishes declinable nouns from loanwords.
+            base = lemma[:-1]
+            if lemma.endswith("а") and acc == base + "у":
+                endings = ("е", "ой", "и" if base.endswith(tuple("гкхжчшщ")) else "ы")
+            elif lemma.endswith("я") and acc == base + "ю":
+                endings = ("и", "ей", "е") if not lemma.endswith("ия") else ("и", "ей")
+            else:
+                continue
+            for ending in endings:
+                self.oblique_forms.setdefault(base + ending, set()).add(concept)
 
     def mentions(self, text):
         text = normalize(text)
@@ -67,6 +83,12 @@ class Lexicon:
 
     def find(self, text):
         return list(dict.fromkeys(key for _, key in self.mentions(text)))
+
+    def resolve_form(self, phrase):
+        """For a grammatical slot the whole phrase must name one concept."""
+        word = normalize(phrase.strip())
+        ids = self.forms.get(word) or self.oblique_forms.get(word, ())
+        return next(iter(ids)) if len(ids) == 1 else None
 
     def fact(self, predicate, concept=None):
         return next((fact for fact in self.facts if fact["subject"] == "self"
