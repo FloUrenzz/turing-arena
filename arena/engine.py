@@ -7,6 +7,7 @@ import unicodedata
 from .lexicon import Lexicon, normalize
 from .comparisons import compare_options, explain_preference
 from .change import change_reply
+from .perspective import perspective_reply
 from .sentences import make_sentence
 from .introductions import parse_introduction
 from .arithmetic import clock_reply, parse_arithmetic, is_arithmetic_request
@@ -335,6 +336,9 @@ def _generate_rules(question, state, lexicon, seed=None):
         return unknown("Столько всего сразу не разберу. Можешь задать вопрос покороче?")
     if not full:
         return unknown("Кажется, вопрос не дошёл. Повторишь?")
+    perspective = perspective_reply(clean_text(original), state)
+    if perspective:
+        return out(perspective, "perspective", "object_location")
     sentence = make_sentence(full, lexicon, rng)
     if sentence:
         return out(sentence, "text")
