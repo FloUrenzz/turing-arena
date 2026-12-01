@@ -19,6 +19,12 @@ class ComposedTurnsTests(unittest.TestCase):
         self.assertEqual(self.ask("Как тебя зовут? И сколько будет девять плюс восемь?")["text"], "Саша. 17")
         self.assertEqual(self.ask("Сколько будет три плюс два? А как тебя зовут?")["text"], "5. Саша")
 
+    def test_text_count_and_math_have_distinguishable_numbers(self):
+        self.assertEqual(self.ask("Сколько букв в слове «окно»? И сколько будет 8 плюс 3?")["text"],
+                         "Букв 4. А в примере получается 11")
+        self.assertEqual(self.ask("Сколько будет 8 плюс 3? Сколько слов в строке «иду пешком»?")["text"],
+                         "11. Слов 2")
+
     def test_second_question_can_refer_to_first_without_extra_history(self):
         q = "Ты любишь музыку? А почему?"
         state = initial_state()

@@ -29,6 +29,8 @@ class ChangeDialogueChecks(unittest.TestCase):
         reply = generate(q, initial_state(), self.db)
         self.assertEqual(reply["topic"], "change:seller:short")
         self.assertIn("верну", reply["text"])
+        q = "Я работаю за кассой и недодал покупателю сдачу. Как это вежливо сказать?"
+        self.assertEqual(generate(q, initial_state(), self.db)["topic"], "change:seller:short")
 
     def test_meaning_and_scope(self):
         cases = ("Кассир не дал тебе лишней сдачи. Что скажешь?",

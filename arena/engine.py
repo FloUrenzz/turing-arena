@@ -5,7 +5,7 @@ import re
 import unicodedata
 
 from .lexicon import Lexicon, normalize
-from .comparisons import compare_options
+from .comparisons import compare_options, explain_preference
 from .change import change_reply
 from .sentences import make_sentence
 from .introductions import parse_introduction
@@ -212,6 +212,13 @@ def generate(question, state, db_path, seed=None, *, corpus_path=None, corpus_sn
             if any(known):
                 lines = [first["text"] if known[0] else "С первым вопросом затрудняюсь.",
                          second["text"] if known[1] else "А на второй сходу не отвечу."]
+                if {first["intent"], second["intent"]} == {"math", "text"} and all(known):
+                    for i, part in enumerate((first, second)):
+                        count = re.search(r"\bсколько (букв|слов)\b", pair[i], re.I)
+                        if part["intent"] == "text" and count and lines[i].rstrip(".").isdigit():
+                            lines[i] = count[1].capitalize() + " " + lines[i].rstrip(".")
+                            if i == 0 and re.fullmatch(r"-?\d+(?:\.\d+)?", lines[1]):
+                                lines[1] = "А в примере получается " + lines[1]
                 joined = _join_answers(*lines)
                 last = second if known[1] else first
                 if joined is None:
@@ -571,7 +578,7 @@ def _generate_rules(question, state, lexicon, seed=None):
     if re.match(r"^(?:привет|здравствуй|добрый день|добрый вечер)\b", full):
         return out("Привет! Что обсудим?", "greeting")
 
-    comparison = compare_options(full, lexicon, rng)
+    comparison = compare_options(full, lexicon, rng) or explain_preference(full, lexicon, state)
     if comparison is not None:
         return out(*comparison)
     if state.get("last_intent") in ("choice", "preference", "reason"):

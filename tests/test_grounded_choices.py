@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 
 from arena.data import ensure_demo_database
 from arena.engine import generate
-from arena.models import initial_state
+from arena.models import apply_reply, initial_state
 
 
 def normalized(text):
@@ -15,6 +15,17 @@ def normalized(text):
 
 
 class GroundedChoicesTests(unittest.TestCase):
+    def test_pronoun_reason_requires_a_matching_recent_preference(self):
+        q = "Любишь музыку?"
+        state = apply_reply(initial_state(), q, self.ask(q))
+        reply = generate("Что именно в ней тебе нравится?", state, self.demo)
+        self.assertEqual(reply["facts"], ["likes_music"])
+        self.assertIn("отвлечься", reply["text"])
+        self.assertNotIn("likes_music", generate("Что именно в нём тебе нравится?", state, self.demo)["facts"])
+        q = "Как тебя зовут?"
+        state = apply_reply(state, q, generate(q, state, self.demo))
+        self.assertNotIn("likes_music", generate("За что ты её любишь?", state, self.demo)["facts"])
+
     @classmethod
     def setUpClass(cls):
         cls.demo = ensure_demo_database()

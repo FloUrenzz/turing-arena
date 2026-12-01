@@ -29,6 +29,13 @@ class SentenceTests(unittest.TestCase):
             self.assertNotRegex(text, r"[.!?]")
             self.assertLessEqual(len(text.encode("utf-16-le")) // 2, 300)
 
+    def test_feminine_phrase_request_keeps_its_word_slots(self):
+        for form in ("короткую фразу", "одну фразу", "обычную фразу"):
+            reply = generate(f"Напиши {form} из слов «книга» и «вода»", initial_state(), self.db)
+            self.assertEqual(reply["intent"], "text")
+            self.assertIn("книгу", reply["text"])
+            self.assertIn("воду", reply["text"])
+
     def test_unknown_modified_and_duplicate_slots_are_not_silently_dropped(self):
         lexicon = Lexicon(self.db)
         for words in ("кошка и флумик", "чай без кофеина и собака", "чай и чай"):

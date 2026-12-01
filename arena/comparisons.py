@@ -67,6 +67,31 @@ def _definition_reply(lexicon, left, right):
     return f"Если коротко, «{names[0]}» означает {a}, а «{names[1]}» означает {b}."
 
 
+def explain_preference(text, lexicon, state):
+    key = state.get("last_topic")
+    if state.get("last_intent") not in ("preference", "choice", "reason") or key not in lexicon.concepts:
+        return None
+    q = text.strip(" .?!").removeprefix("а ")
+    match = re.fullmatch(r"(?:что (?:именно )?(?:тебе )?в (нем|ней|них|этом) (?:тебе )?(не )?нравится|"
+                         r"за что (?:именно )?ты (его|ее|их|это) (не )?любишь)", q)
+    if not match:
+        return None
+    pronoun = match[1] or match[3]
+    gender = lexicon.concepts[key].get("gender")
+    compatible = {"нем": ("m", "n"), "его": ("m", "n"), "ней": ("f",), "ее": ("f",),
+                  "них": ("pl",), "их": ("pl",)}
+    if pronoun in compatible and gender not in compatible[pronoun]:
+        return None
+    fact = lexicon.fact("likes", key)
+    if not fact or not fact["reason"]:
+        return None
+    parts = [fact["reason"]]
+    if bool(match[2] or match[4]) != (fact["value"] < 0):
+        stance = "Мне как раз по душе " if fact["value"] > 0 else "Я не очень люблю "
+        parts.insert(0, stance + lexicon.noun(key, "lemma" if fact["value"] > 0 else "acc") + ".")
+    return parts, "reason", key, [fact["id"]]
+
+
 def compare_options(text, lexicon, rng):
     """Return (parts, intent, topic, fact IDs) for a fully resolved comparison."""
     text = text.strip(" ?!.")
