@@ -13,6 +13,7 @@ _DIRECTION = rf"(?P<direction>{_LESS}|{_MORE})"
 _CHOICE_FRAMES = (
     re.compile(rf"(?:{_DIRECTION}\s*[:,]?\s+)?{_LEFT} или {_RIGHT}"),
     re.compile(rf"{_LEFT} или {_RIGHT}\s*[,?:]\s*{_DIRECTION}"),
+    re.compile(rf"(?:ты )?{_LEFT} или {_RIGHT} (?P<direction>больше любишь|меньше любишь|предпочитаешь)"),
     re.compile(rf"(?:если выбирать )?между {_LEFT} и {_RIGHT}\s*,?\s+{_DIRECTION}"),
     re.compile(rf"{_DIRECTION} (?:между|из двух вариантов:?) {_LEFT} и {_RIGHT}"),
 )
@@ -65,14 +66,17 @@ def compare_options(text, lexicon, rng):
         facts = [lexicon.fact("likes", key) for key in pair]
         if not all(facts):
             return None
-        less = re.fullmatch(_LESS, match["direction"] or "") is not None
+        less = "меньше" in (match["direction"] or "")
         if facts[0]["value"] == facts[1]["value"]:
             names = [lexicon.noun(key) for key in pair]
             if facts[0]["value"] > 0:
                 line = f"Я одинаково люблю и {names[0]}, и {names[1]}."
             else:
                 line = "Если выбирать между этими двумя, явного фаворита у меня нет."
-            return [line], "choice", None, [fact["id"] for fact in facts]
+            parts = [line]
+            if why:
+                parts.extend(dict.fromkeys(fact["reason"] for fact in facts if fact["reason"]))
+            return parts, "choice", None, [fact["id"] for fact in facts]
         best = (min if less else max)(facts, key=lambda fact: fact["value"])
         key = best["object"]
         if less:

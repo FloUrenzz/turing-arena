@@ -51,3 +51,23 @@ class ComposedTurnsTests(unittest.TestCase):
     def test_combined_smalltalk_keeps_its_dedicated_reply(self):
         self.assertEqual(self.ask("Что делаешь? Как день прошёл?")["text"],
                          "Да ничё особенного. День прошёл нормально. А у тебя?")
+
+    def test_quoted_slot_does_not_hide_the_next_task(self):
+        self.assertEqual(self.ask("Назови первую букву слова «июль»? Как тебя зовут?")["text"], "и. Саша")
+        self.assertIn("2", self.ask("Как тебя зовут? Сколько слов в строке «как? куда?»")["text"])
+
+    def test_explicit_recall_uses_actual_preceding_message(self):
+        state = apply_reply(initial_state(), "Как тебя зовут?", self.ask("Как тебя зовут?"))
+        r = self.ask("Сколько будет 23 минус 4? Что ты ответил на моё предыдущее сообщение?", state)
+        self.assertEqual(r["text"], "19. Саша")
+
+    def test_preference_scope_and_corrections(self):
+        for q in ("Я люблю читать рассказы про кофе.", "Я люблю песню «Дождь»."):
+            self.assertFalse(self.ask(q)["updates"])
+        q = "Я люблю музыку, а мой брат любит дождь."
+        self.assertEqual(self.ask(q)["updates"], {"user_preferences": {"music": 1}})
+        state = apply_reply(initial_state(), q, self.ask(q))
+        q = "Я больше не люблю музыку."
+        state = apply_reply(state, q, self.ask(q, state))
+        self.assertIn("не любишь музыку", self.ask("Что я не люблю?", state)["text"])
+        self.assertNotIn("музык", self.ask("Что мы оба любим?", state)["text"])

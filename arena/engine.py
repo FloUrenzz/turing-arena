@@ -6,12 +6,12 @@ import unicodedata
 
 from .lexicon import Lexicon, normalize
 from .comparisons import compare_options
+from .sentences import make_sentence
 from .introductions import parse_introduction
 from .arithmetic import parse_arithmetic, is_arithmetic_request
 from .smalltalk import conversational_reply, strip_question_preamble
 from .geography import geography_reply
 from .gibberish import classify_gibberish
-from .models import apply_reply
 from .topic_fallbacks import CASUAL_FALLBACK, TOPIC_FOLLOWUPS, topic_fallback
 
 
@@ -103,11 +103,33 @@ def calculate(expression):
 
 
 def _question_pair(question):
-    if len(question) > 400 or any(mark in question for mark in ('«', '»', '"', "'", "„", "“", "”", "\n")):
+    if len(question) > 400 or "\n" in question or "?" not in question:
         return None
-    parts = re.split(r"\?+\s+(?:[Ии] (?:ещ[её] )?|[Аа] )?", question.strip().rstrip("?"))
-    opener = r"(?:как(?:ой|ая|ие|ое)?|сколько|где|когда|что|чем|кто|почему|зачем|ты|любишь|предпочитаешь)\b"
-    if len(parts) == 2 and all(re.match(opener, part, re.I) for part in parts):
+    source = question.strip().rstrip("?")
+    # Only unquoted question marks separate tasks. Keep offsets into the original.
+    masked = list(source)
+    quotes = {"«": "»", '"': '"', "'": "'", "„": "“", "“": "”"}
+    closing = None
+    for index, char in enumerate(source):
+        if closing:
+            masked[index] = "_"
+            if char == closing:
+                closing = None
+        elif char in quotes:
+            closing = quotes[char]
+        elif char in ("»", "”"):
+            return None
+    if closing:
+        return None
+    boundaries = list(re.finditer(r"\?+\s*(?:[Ии] (?:ещ[её] )?|[Аа] )?", "".join(masked)))
+    if len(boundaries) != 1:
+        return None
+    cut = boundaries[0]
+    parts = (source[:cut.start()], source[cut.end():])
+    opener = (r"(?:как(?:ой|ая|ие|ое)?|сколько|где|когда|что|чем|кто|почему|зачем|ты|любишь|"
+              r"предпочитаешь|назови|повтори|вычисли|посчитай|переверни|придумай|составь|сравни)\b")
+    if re.match(opener, parts[0], re.I) and (re.match(opener, parts[1], re.I) or
+                                             re.match(r"если\b", parts[1], re.I)):
         return parts
     return None
 
@@ -134,6 +156,28 @@ def _corpus_reply(match, concepts):
             "trace": [f"corpus={match['source']}; row={match['row']}; score={match['score']}; review={match['review']}; kind={match['kind']}; method={method}"], "updates": {}}
 
 
+def _stated_preferences(text, lexicon):
+    first = re.match(r"^(?:а )?(?:я (?:больше |теперь )?(не )?люблю|"
+                     r"мне (?:больше |теперь )?(не )?нрав(?:ится|ятся)) (.+?)([.!?;]|$)", text)
+    if not first or first[4] == "?":
+        return {}
+    value = -1 if first[1] or first[2] else 1
+    # Resolve complete objects. A noun inside a title or a relative clause
+    # describes the object of interest, but does not independently express a taste.
+    objects = re.split(r",?\s+(?:а|но|и)\s+(?=(?:мой|моя|мои|его|ее|он|она|они|ты|тебе|я|мне)\b)|"
+                       r",\s*(?:потому что|так как)\b", first[3], maxsplit=1)[0]
+    if re.search(r"[«»\"'“”„]", objects):
+        return {}
+    result = {}
+    for phrase in re.split(r",\s*(?:а |но |и )?|\s+и\s+", objects):
+        phrase = phrase.strip()
+        key = lexicon.resolve_form(phrase.removeprefix("не "))
+        if key is None:
+            return {}
+        result[key] = -value if phrase.startswith("не ") else value
+    return result
+
+
 def generate(question, state, db_path, seed=None, *, corpus_path=None, corpus_snapshot=None):
     if isinstance(question, str):
         question = strip_question_preamble(question)
@@ -155,7 +199,9 @@ def generate(question, state, db_path, seed=None, *, corpus_path=None, corpus_sn
             return _chat_style(_corpus_reply(match, lexicon.find(question)))
         if conversational_reply(question, state) is None:
             first = _answer_one(pair[0] + "?", state, lexicon, seed, corpus_path, corpus)
-            interim = apply_reply(state, pair[0] + "?", first)
+            # "Почему?" may refer to the first answer. Requests to recall an
+            # earlier message must still see the real history from before this turn.
+            interim = {**state, "last_topic": first.get("topic"), "last_intent": first["intent"]}
             second = _answer_one(pair[1] + "?", interim, lexicon, seed, corpus_path, corpus)
             known = [not part["fallback"] and part["intent"] not in ("clarification", "topic_fallback")
                      for part in (first, second)]
@@ -263,6 +309,9 @@ def _generate_rules(question, state, lexicon, seed=None):
         return unknown("Столько всего сразу не разберу. Можешь задать вопрос покороче?")
     if not full:
         return unknown("Кажется, вопрос не дошёл. Повторишь?")
+    sentence = make_sentence(full, lexicon, rng)
+    if sentence:
+        return out(sentence, "text")
 
     if re.search(r"переверни|задом наперед|сколько букв|первую букву|последнюю букву|сколько слов", full):
         quoted = re.search(r"[«\"']([^»\"']{1,200})[»\"']", original)
@@ -311,22 +360,23 @@ def _generate_rules(question, state, lexicon, seed=None):
         return out([lead + lexicon.noun(cid) + ".", fact["reason"] or ""], "preference", cid, [fact["id"]])
     if re.fullmatch(r"(?:а )?(?:что (?:нам обоим нравится|мы оба любим|у нас общего)|"
                     r"в чем (?:мы сходимся|наши вкусы совпадают))\s*\??", full):
-        shared = []
+        shared = {True: [], False: []}
         for cid, value in state.get("user_preferences", {}).items():
             fact = lexicon.fact("likes", cid)
-            if value > 0 and fact and fact["value"] > 0:
-                shared.append(fact)
-        if shared:
-            chosen = shared[-2:]
+            if fact and value * fact["value"] > 0:
+                shared[value > 0].append(fact)
+        asks_for_likes = "любим" in full or "нравится" in full
+        for positive in (True, False):
+            if not shared[positive] or (not positive and asks_for_likes):
+                continue
+            chosen = shared[positive][-2:]
             nouns = " и ".join(lexicon.noun(item["object"]) for item in chosen)
-            return out("Мы оба любим " + nouns + ".", "recall", chosen[-1]["object"], [item["id"] for item in chosen])
+            verb = "любим " if positive else "не очень любим "
+            return out("Мы оба " + verb + nouns + ".", "recall", chosen[-1]["object"], [item["id"] for item in chosen])
         return out("Мы пока не нашли общего любимого занятия или вещи. А что тебе нравится?", "conversation")
-    assertion = re.split(r"[.!?;]|\bа\s+(?:ты|тебе|вы)\b", full)[0]
-    statement = re.match(r"\s*(?:а\s+)?я\s+(не\s+)?люблю\s+(.+)", assertion)
-    if statement and "?" not in original[:len(assertion) + 1]:
-        for position, cid in lexicon.mentions(statement[2]):
-            negative = bool(statement[1]) != negated_at(statement[2], position)
-            updates.setdefault("user_preferences", {})[cid] = -1 if negative else 1
+    declared = _stated_preferences(full, lexicon)
+    if declared:
+        updates["user_preferences"] = declared
     if re.search(r"как меня зовут|как(?:ое)? (?:у меня )?имя|как(?:ое)? мое имя|как ко мне обращаться|"
                  r"(?:помнишь|запомнил|не забыл) (?:мое )?имя|мое имя (?:еще )?(?:помнишь|запомнил|не забыл)|"
                  r"помнишь (?:как меня зовут|меня)|назови мое имя", focus):
@@ -347,12 +397,15 @@ def _generate_rules(question, state, lexicon, seed=None):
                 return out("Приятно, " + name + ". Я " + own_name["object"], "acknowledgment", "name", [own_name["id"]])
         # Handle the introduction before generic greetings and preference rules.
         return out("Оке, " + name + ", приятно познакомиться", "acknowledgment", "name")
-    if re.search(r"что я люблю|что мне нравится|мои предпочтения", focus):
-        preferences = state.get("user_preferences", {})
-        liked = [key for key, value in preferences.items() if value > 0 and key in lexicon.concepts]
+    if re.search(r"что я (?:не )?люблю|что мне (?:не )?нравится|мои предпочтения", focus):
+        preferences = {**state.get("user_preferences", {}), **declared}
+        negative = bool(re.search(r"что (?:я|мне) не ", focus))
+        liked = [key for key, value in preferences.items()
+                 if (value < 0 if negative else value > 0) and key in lexicon.concepts]
         if liked:
-            return out("Ты говорил, что любишь " + lexicon.noun(liked[-1]) + ".", "recall", liked[-1])
-        return unknown("Ты пока не говорил, что тебе нравится.")
+            lead = "Ты говорил, что не любишь " if negative else "Ты говорил, что любишь "
+            return out(lead + lexicon.noun(liked[-1]) + ".", "recall", liked[-1])
+        return unknown("Ты пока не говорил, что тебе не нравится." if negative else "Ты пока не говорил, что тебе нравится.")
     if re.search(r"перв\w* вопрос|самом начале|сначала (?:спросил|спросила)", focus):
         first = state.get("first_question")
         if first:
@@ -457,7 +510,8 @@ def _generate_rules(question, state, lexicon, seed=None):
         if not set(lexicon.find(qualifier[1])) & physical_scope:
             unknown_container = True
     if topic == "rainbow" and (explanation or followup or asks_when) and not personal_cause and not unrelated_relation and not unknown_container:
-        if asks_when or re.search(r"без солн|ночью|всегда|каждого дожд|любого дожд|нет солн|каких услов|почему не|\bне\s+(?:появ|возник|образ)", full):
+        if asks_when or re.search(r"без солн|ночью|всегда|каждого дожд|любого дожд|нет солн|каких услов|почему не|"
+                                  r"\bне\s+(?:появ|возник|образ|видно|видна|видим)", full):
             return knowledge(["rainbow_conditions"], "explanation", "rainbow")
         color_query = re.sub(r"(?:разно)?цветн[а-я]*\s+дуг[а-я]*", "", full)
         if re.search(r"цвет|разноцвет|семь|спектр", color_query):
@@ -492,6 +546,10 @@ def _generate_rules(question, state, lexicon, seed=None):
     comparison = compare_options(full, lexicon, rng)
     if comparison is not None:
         return out(*comparison)
+    if state.get("last_intent") in ("choice", "preference", "reason"):
+        next_option = re.fullmatch(r"(?:а )?если (?:я )?спрошу (?:про|о) ([а-я -]+?)(?:,? что скажешь)?", focus)
+        if next_option and (cid := lexicon.resolve_form(next_option[1])):
+            focus = "а " + lexicon.noun(cid)
     clauses = re.split(r"[,;.!]\s*(?:а\s+|но\s+)?(?=\S)", focus)
     personal = next((clause for clause in reversed(clauses) if re.search(r"\bты\b|тебе|любишь|предпочитаешь", clause)), focus)
     personal = re.sub(r"[«\"'][^»\"']*[»\"']", "", personal)
