@@ -9,6 +9,7 @@ from .comparisons import compare_options, explain_preference
 from .change import change_reply
 from .perspective import perspective_reply
 from .tone import tone_reply
+from .trials import trial_reply
 from .sentences import make_sentence
 from .introductions import parse_introduction
 from .arithmetic import clock_reply, parse_arithmetic, is_arithmetic_request
@@ -343,6 +344,9 @@ def _generate_rules(question, state, lexicon, seed=None):
     tone = tone_reply(clean_text(original), state)
     if tone:
         return out(tone, "tone", "quoted_reaction")
+    trial = trial_reply(clean_text(original), state)
+    if trial:
+        return out(trial, "experiment", "two_conditions")
     sentence = make_sentence(full, lexicon, rng)
     if sentence:
         return out(sentence, "text")
