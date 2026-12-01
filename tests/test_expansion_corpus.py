@@ -136,3 +136,9 @@ class ExpansionCorpusChecks(unittest.TestCase):
                     self.assertIn('corpus=' + JURY_NAME, result['trace'][0])
                     self.assertTrue(result['trace'][0].endswith('method=' + method))
             self.assertIsNone(corpus.match_jury('Почему стекло не запотевает?', keywords=True))
+            for opening in ('Подскажи, пожалуйста, ', 'Ты не подскажешь, ', 'Вот что мне интересно: '):
+                with self.subTest(opening=opening):
+                    r = generate(opening + prompt.lower(), initial_state(), knowledge, corpus_snapshot=corpus)
+                    self.assertEqual(r['text'], answer)
+                    negated = opening + 'почему стекло не запотевает?'
+                    self.assertNotEqual(generate(negated, initial_state(), knowledge, corpus_snapshot=corpus)['text'], answer)

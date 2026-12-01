@@ -9,7 +9,7 @@ from .comparisons import compare_options
 from .sentences import make_sentence
 from .introductions import parse_introduction
 from .arithmetic import parse_arithmetic, is_arithmetic_request
-from .smalltalk import conversational_reply, strip_question_preamble
+from .smalltalk import conversational_reply, courtesy_question, strip_question_preamble
 from .geography import geography_reply
 from .gibberish import classify_gibberish
 from .topic_fallbacks import CASUAL_FALLBACK, TOPIC_FOLLOWUPS, topic_fallback
@@ -189,6 +189,9 @@ def generate(question, state, db_path, seed=None, *, corpus_path=None, corpus_sn
                 "trace": [f"gibberish: {noise.kind}; script={noise.script}"]}
     lexicon = Lexicon(db_path)
     pair = _question_pair(question) if isinstance(question, str) else None
+    polite = courtesy_question(question) if isinstance(question, str) else None
+    if polite and pair is None:
+        pair = _question_pair(polite)
     corpus = corpus_snapshot
     if pair and corpus is None and corpus_path is not None:
         from .corpus import Corpus
@@ -210,14 +213,29 @@ def generate(question, state, db_path, seed=None, *, corpus_path=None, corpus_sn
                          second["text"] if known[1] else "А на второй сходу не отвечу."]
                 joined = _join_answers(*lines)
                 last = second if known[1] else first
+                if joined is None:
+                    return {"text": "Оба ответа целиком сюда не поместятся. С какого вопроса начнём?",
+                            "intent": "clarification", "topic": None, "fallback": True, "updates": {},
+                            "facts": [], "concepts": [], "trace": ["two questions: combined length limit"]}
                 # Questions that change memory need a single, unambiguous update.
-                if joined and not (first["updates"] or second["updates"]):
+                if not (first["updates"] or second["updates"]):
                     reply = {**last, "text": joined,
                              "facts": list(dict.fromkeys(first["facts"] + second["facts"])),
                              "concepts": list(dict.fromkeys(first["concepts"] + second["concepts"])),
                              "trace": ["two questions"] + first["trace"] + second["trace"]}
                     return _chat_style(reply)
-    return _chat_style(_answer_one(question, state, lexicon, seed, corpus_path, corpus))
+    reply = _answer_one(question, state, lexicon, seed, corpus_path, corpus)
+    if reply["fallback"] or reply["intent"] == "topic_fallback" or reply["topic"] == "newcomer_generic":
+        if polite and not reply["updates"]:
+            specific = _answer_one(polite, state, lexicon, seed, corpus_path, corpus)
+            if not specific["fallback"] and specific["intent"] != "topic_fallback":
+                reply = specific
+    if reply["fallback"] and reply["text"] == CASUAL_FALLBACK and re.match(
+            r"(?:почему|отчего|как (?:устроен[а-я]*|работа(?:ет|ют))|из-за чего)\b", normalize(polite or question).strip()):
+        options = ("Сходу не объясню, боюсь напутать.", "Точно не помню, как это работает.")
+        recent = {turn["text"].rstrip(".") for turn in state.get("history", [])[-2:]}
+        reply = {**reply, "text": next((line for line in options if line.rstrip(".") not in recent), options[0])}
+    return _chat_style(reply)
 
 
 def _answer_one(question, state, lexicon, seed, corpus_path, corpus):
@@ -608,6 +626,8 @@ def _generate_rules(question, state, lexicon, seed=None):
     if bare_topic and personal_concepts and prior_preference:
         preference = True
     if choice and ("или" in full.split() or len(personal_concepts) >= 2):
+        if re.search(r"\b(?:дороже|дешевле)\b", full):
+            return unknown("А какие цены сравниваем? Без этого я бы только гадал.")
         return unknown("Тут всё зависит от того, что именно сравниваем.")
     if preference and len(personal_concepts) == 1 and not current_activity:
         cid = personal_concepts[0]

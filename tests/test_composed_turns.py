@@ -1,5 +1,6 @@
 import unittest
 from copy import deepcopy
+from unittest.mock import patch
 
 from arena.data import ensure_demo_database
 from arena.engine import generate
@@ -36,6 +37,13 @@ class ComposedTurnsTests(unittest.TestCase):
     def test_reports_which_question_is_unanswered(self):
         result = self.ask("Сколько будет дважды два? Как флюмбается флюмб?")
         self.assertIn("второй", result["text"])
+
+    def test_two_indivisible_long_replies_request_one_question(self):
+        long_reply = {**self.ask("Как тебя зовут?"), "text": "🎵" * 100}
+        with patch("arena.engine._answer_one", return_value=long_reply):
+            result = self.ask("Как тебя зовут? Сколько будет дважды два?")
+        self.assertEqual(result["intent"], "clarification")
+        self.assertLessEqual(len(result["text"].encode("utf-16-le")) // 2, 300)
 
     def test_reciprocal_preference_and_memory_are_separate(self):
         state = initial_state()

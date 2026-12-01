@@ -18,6 +18,24 @@ _QUESTION_PREAMBLE = (
 _ACTIVITY_QUESTION = r'(?:что (?:сейчас )?делаешь|чем (?:ты )?(?:сейчас )?(?:занят|занята|занимаешься))'
 _DAY_QUESTION = r'как (?:(?:у тебя )?(?:день прошел|прошел день)|твой день прошел|прошел твой день)'
 _QUESTION_JOIN = r'(?:\s+|[.!?;:]+\s*)(?:(?:и|а) )?'
+_COURTESY = re.compile(
+    r'^(?:(?:слушай|кстати)[, ]+)?(?:скажи|подскажи|объясни|ты не подскажешь|'
+    r'можно спросить|вот что мне интересно)(?:,\s*пожалуйста)?\s*[:,]\s*'
+    r'((?:почему|зачем|где|когда|откуда|сколько|чем|как(?:ой|ая|ое|ие)?|что)\b.+)$',
+    re.I)
+
+
+def courtesy_question(question):
+    if len(question) > 400 or "\n" in question:
+        return None
+    match = _COURTESY.fullmatch(question.strip())
+    if match:
+        core = match[1]
+        # "Скажи, что я прав" asks to repeat a statement.
+        if re.match(r"что\s", core, re.I) and not core.endswith("?"):
+            return None
+        return core
+    return None
 
 
 def strip_question_preamble(question):
