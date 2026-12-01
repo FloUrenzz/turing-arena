@@ -17,6 +17,8 @@ class QuotedToneChecks(unittest.TestCase):
         self.assertIn("Курьер опоздал", r["text"])
         r, _ = self.ask("А если заказ успели доставить? Те же слова звучат искренне?", state)
         self.assertIn("всерьёз", r["text"])
+        r, _ = self.ask("А если доставили вовремя и успели к открытию? Как тогда понять ту же фразу?", state)
+        self.assertIn("всерьёз", r["text"])
         self.assertNotEqual(self.ask("Те же слова звучат искренне?")[0]["intent"], "tone")
 
     def test_negation_changes_reading(self):
