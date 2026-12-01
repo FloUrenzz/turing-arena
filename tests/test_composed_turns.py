@@ -1,0 +1,53 @@
+import unittest
+from copy import deepcopy
+
+from arena.data import ensure_demo_database
+from arena.engine import generate
+from arena.models import apply_reply, initial_state
+
+
+class ComposedTurnsTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.db = ensure_demo_database()
+
+    def ask(self, text, state=None):
+        return generate(text, state or initial_state(), self.db, seed=2)
+
+    def test_two_independent_answers_in_order(self):
+        self.assertEqual(self.ask("Как тебя зовут? И сколько будет девять плюс восемь?")["text"], "Саша. 17")
+        self.assertEqual(self.ask("Сколько будет три плюс два? А как тебя зовут?")["text"], "5. Саша")
+
+    def test_second_question_can_refer_to_first_without_extra_history(self):
+        q = "Ты любишь музыку? А почему?"
+        state = initial_state()
+        before = deepcopy(state)
+        reply = self.ask(q, state)
+        self.assertIn("музык", reply["text"])
+        self.assertIn("отвлечься", reply["text"])
+        self.assertEqual(before, state)
+        self.assertEqual(len(apply_reply(state, q, reply)["history"]), 1)
+
+    def test_quoted_question_is_one_text_operation(self):
+        result = self.ask("Сколько слов в строке «Как тебя зовут? Где ты?»")
+        self.assertEqual(result["text"], "5")
+        self.assertEqual(result["intent"], "text")
+
+    def test_reports_which_question_is_unanswered(self):
+        result = self.ask("Сколько будет дважды два? Как флюмбается флюмб?")
+        self.assertIn("второй", result["text"])
+
+    def test_reciprocal_preference_and_memory_are_separate(self):
+        state = initial_state()
+        for q, cid, value in [("Мне нравится музыка. А тебе?", "music", 1),
+                              ("Я люблю кофе, а ты?", "coffee", 1),
+                              ("Я не люблю прогулку. А ты?", "walk", -1)]:
+            reply = self.ask(q, state)
+            self.assertEqual(reply["updates"]["user_preferences"], {cid: value})
+            self.assertEqual(reply["facts"], ["likes_" + cid])
+            state = apply_reply(state, q, reply)
+        self.assertEqual(self.ask("Что мы оба любим?", state)["text"], "Мы оба любим музыку")
+
+    def test_combined_smalltalk_keeps_its_dedicated_reply(self):
+        self.assertEqual(self.ask("Что делаешь? Как день прошёл?")["text"],
+                         "Да ничё особенного. День прошёл нормально. А у тебя?")

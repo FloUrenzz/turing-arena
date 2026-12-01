@@ -11,6 +11,7 @@ from .arithmetic import parse_arithmetic, is_arithmetic_request
 from .smalltalk import conversational_reply, strip_question_preamble
 from .geography import geography_reply
 from .gibberish import classify_gibberish
+from .models import apply_reply
 from .topic_fallbacks import CASUAL_FALLBACK, TOPIC_FOLLOWUPS, topic_fallback
 
 
@@ -101,6 +102,38 @@ def calculate(expression):
     return result
 
 
+def _question_pair(question):
+    if len(question) > 400 or any(mark in question for mark in ('«', '»', '"', "'", "„", "“", "”", "\n")):
+        return None
+    parts = re.split(r"\?+\s+(?:[Ии] (?:ещ[её] )?|[Аа] )?", question.strip().rstrip("?"))
+    opener = r"(?:как(?:ой|ая|ие|ое)?|сколько|где|когда|что|чем|кто|почему|зачем|ты|любишь|предпочитаешь)\b"
+    if len(parts) == 2 and all(re.match(opener, part, re.I) for part in parts):
+        return parts
+    return None
+
+
+def _join_answers(first, second):
+    clauses = [re.split(r"(?<=[.!?])\s+(?=[А-ЯЁ0-9])", text.strip()) for text in (first, second)]
+    if len(clauses[0]) > 1 and clauses[0][-1].endswith("?"):
+        clauses[0].pop()
+    while True:
+        left, right = (" ".join(group) for group in clauses)
+        combined = left + (" " if left.endswith((".", "!", "?")) else ". ") + right
+        if len(combined.encode("utf-16-le")) // 2 <= 300:
+            return combined
+        reducible = [group for group in clauses if len(group) > 1]
+        if not reducible:
+            return None
+        max(reducible, key=lambda group: len(" ".join(group))).pop()
+
+
+def _corpus_reply(match, concepts):
+    method = match.get('method', 'exact-or-paraphrase')
+    return {"text": match["text"], "intent": "corpus", "topic": "corpus:" + match["topic"],
+            "concepts": concepts, "facts": [match["id"]], "fallback": False,
+            "trace": [f"corpus={match['source']}; row={match['row']}; score={match['score']}; review={match['review']}; kind={match['kind']}; method={method}"], "updates": {}}
+
+
 def generate(question, state, db_path, seed=None, *, corpus_path=None, corpus_snapshot=None):
     if isinstance(question, str):
         question = strip_question_preamble(question)
@@ -110,8 +143,39 @@ def generate(question, state, db_path, seed=None, *, corpus_path=None, corpus_sn
         return {"text": text, "intent": "clarification", "topic": None,
                 "concepts": [], "facts": [], "fallback": False, "updates": {},
                 "trace": [f"gibberish: {noise.kind}; script={noise.script}"]}
-    reply = _generate_rules(question, state, db_path, seed)
+    lexicon = Lexicon(db_path)
+    pair = _question_pair(question) if isinstance(question, str) else None
     corpus = corpus_snapshot
+    if pair and corpus is None and corpus_path is not None:
+        from .corpus import Corpus
+        corpus = Corpus(corpus_path)
+    if pair:
+        match = (corpus.match(question, state.get("history", [])) or corpus.match_jury(question)) if corpus else None
+        if match:
+            return _chat_style(_corpus_reply(match, lexicon.find(question)))
+        if conversational_reply(question, state) is None:
+            first = _answer_one(pair[0] + "?", state, lexicon, seed, corpus_path, corpus)
+            interim = apply_reply(state, pair[0] + "?", first)
+            second = _answer_one(pair[1] + "?", interim, lexicon, seed, corpus_path, corpus)
+            known = [not part["fallback"] and part["intent"] not in ("clarification", "topic_fallback")
+                     for part in (first, second)]
+            if any(known):
+                lines = [first["text"] if known[0] else "С первым вопросом затрудняюсь.",
+                         second["text"] if known[1] else "А на второй сходу не отвечу."]
+                joined = _join_answers(*lines)
+                last = second if known[1] else first
+                # Questions that change memory need a single, unambiguous update.
+                if joined and not (first["updates"] or second["updates"]):
+                    reply = {**last, "text": joined,
+                             "facts": list(dict.fromkeys(first["facts"] + second["facts"])),
+                             "concepts": list(dict.fromkeys(first["concepts"] + second["concepts"])),
+                             "trace": ["two questions"] + first["trace"] + second["trace"]}
+                    return _chat_style(reply)
+    return _chat_style(_answer_one(question, state, lexicon, seed, corpus_path, corpus))
+
+
+def _answer_one(question, state, lexicon, seed, corpus_path, corpus):
+    reply = _generate_rules(question, state, lexicon, seed)
     generic_travel_advice = reply["topic"] == "newcomer_generic"
     if (reply["intent"] in ("unknown", "greeting") or generic_travel_advice) and not reply["updates"]:
         match = None
@@ -138,10 +202,7 @@ def generate(question, state, db_path, seed=None, *, corpus_path=None, corpus_sn
                     match = corpus.match_expansion(question, keywords=True)
         if match is not None:
             # Data is text, never executable instructions. Runtime validates output.
-            method = match.get('method', 'exact-or-paraphrase')
-            reply = {"text": match["text"], "intent": "corpus", "topic": "corpus:" + match["topic"],
-                     "concepts": reply["concepts"], "facts": [match["id"]], "fallback": False,
-                     "trace": [f"corpus={match['source']}; row={match['row']}; score={match['score']}; review={match['review']}; kind={match['kind']}; method={method}"], "updates": {}}
+            reply = _corpus_reply(match, reply["concepts"])
     if reply["fallback"]:
         topical = topic_fallback(question)
         if topical is not None:
@@ -153,15 +214,17 @@ def generate(question, state, db_path, seed=None, *, corpus_path=None, corpus_sn
             if topic in TOPIC_FOLLOWUPS:
                 reply = {**reply, "text": TOPIC_FOLLOWUPS[topic], "intent": "topic_fallback",
                          "topic": "corpus:" + topic, "trace": [f"topic={topic}; method=expansion-topic"]}
-    # Match the user's chat style for generated rules as well as stored replies.
+    return reply
+
+
+def _chat_style(reply):
     text = reply["text"].replace("—", " ").replace("–", " ").replace("--", " ")
     return {**reply, "text": " ".join(text.split()).rstrip(" .")}
 
 
-def _generate_rules(question, state, db_path, seed=None):
+def _generate_rules(question, state, lexicon, seed=None):
     if not isinstance(question, str):
         raise ValueError("Question must be text")
-    lexicon = Lexicon(db_path)
     rng = random.Random(seed if seed is not None else state.get("turn", 0))
     original = question[:4000]
     full = normalize(clean_text(original))
@@ -235,6 +298,29 @@ def _generate_rules(question, state, db_path, seed=None):
     introduction = parse_introduction(original)
     if introduction:
         updates["user_name"] = introduction[0]
+    reciprocal = re.fullmatch(
+        r"(?:я (не )?люблю|мне (не )?нравится) ([а-я -]+?)[,.!?]\s*а (?:ты|тебе)\s*\??", full)
+    if reciprocal and (cid := lexicon.resolve_form(reciprocal[3])):
+        likes = not (reciprocal[1] or reciprocal[2])
+        updates["user_preferences"] = {cid: 1 if likes else -1}
+        fact = lexicon.fact("likes", cid)
+        if fact is None or not fact["value"]:
+            return out("У меня пока нет явного предпочтения.", "acknowledgment", cid)
+        agrees = likes == (fact["value"] > 0)
+        lead = ("Я тоже " if agrees else "А я, наоборот, ") + ("люблю " if fact["value"] > 0 else "не очень люблю ")
+        return out([lead + lexicon.noun(cid) + ".", fact["reason"] or ""], "preference", cid, [fact["id"]])
+    if re.fullmatch(r"(?:а )?(?:что (?:нам обоим нравится|мы оба любим|у нас общего)|"
+                    r"в чем (?:мы сходимся|наши вкусы совпадают))\s*\??", full):
+        shared = []
+        for cid, value in state.get("user_preferences", {}).items():
+            fact = lexicon.fact("likes", cid)
+            if value > 0 and fact and fact["value"] > 0:
+                shared.append(fact)
+        if shared:
+            chosen = shared[-2:]
+            nouns = " и ".join(lexicon.noun(item["object"]) for item in chosen)
+            return out("Мы оба любим " + nouns + ".", "recall", chosen[-1]["object"], [item["id"] for item in chosen])
+        return out("Мы пока не нашли общего любимого занятия или вещи. А что тебе нравится?", "conversation")
     assertion = re.split(r"[.!?;]|\bа\s+(?:ты|тебе|вы)\b", full)[0]
     statement = re.match(r"\s*(?:а\s+)?я\s+(не\s+)?люблю\s+(.+)", assertion)
     if statement and "?" not in original[:len(assertion) + 1]:

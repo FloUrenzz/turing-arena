@@ -193,6 +193,9 @@ def parse_arithmetic(text):
     explicit = bool(prefix)
     if prefix:
         text = text[prefix.end():]
+    multiple = re.fullmatch(r'(дважды|трижды)\s+(.+)', text)
+    if multiple and _number(multiple[2]) is not None:
+        return _binary('2' if multiple[1] == 'дважды' else '3', multiple[2], '*')
     command = re.fullmatch(r'(?:умножь|умножить|помножь|помножить|раздели|разделить|дели|делить|подели|поделить)\s+(.+)', text)
     if command:
         operator = '*' if re.match(r'^(?:умнож|помнож)', text) else '/'
