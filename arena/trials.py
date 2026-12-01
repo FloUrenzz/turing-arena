@@ -22,6 +22,11 @@ _REPEAT = r"(?:снять|сделать|записать|проверить|п�
 _PAIR = rf"(?:оба|обе) {_WORD}"
 _REDESIGN = re.compile(rf"(?:а )?если (?:теперь )?(?:{_PAIR} {_REPEAT}|{_REPEAT} {_PAIR}) (?P<place>{_PLACE}), "
                        rf"(?:меняя|изменяя) только (?P<object>{_WORD}),? (?:что это даст|так лучше|можно сравнивать)\??")
+_START = re.compile(rf"почему (?:именно )?(?:сначала|сперва) {_SWITCH}\??")
+_ORDER = re.compile(r"(?:а )?(?:если (?:к концу серии |постепенно )?(?:темнеет|светлеет|"
+                    r"батарея садится|аккумулятор разряжается|растет шум), )?"
+                    r"(?:как (?:поменять|изменить|чередовать) порядок|в каком порядке (?:снять|записать|повторить))"
+                    r"(?: во второй (?:паре|серии)| вторую пару| пробы)?\??")
 
 
 def _noun_base(word):
@@ -76,8 +81,12 @@ def trial_reply(question, state):
     text = normalize(question.strip())
     comparison = _trials(text)
     if comparison is None:
+        if state.get("last_intent") != "experiment":
+            return None
         update = _REDESIGN.fullmatch(text)
-        if not update or state.get("last_intent") != "experiment":
+        start = _START.fullmatch(text)
+        order = _ORDER.fullmatch(text)
+        if not (update or start or order):
             return None
         for turn in reversed(state.get("history", [])):
             if turn.get("intent") != "experiment":
@@ -85,8 +94,15 @@ def trial_reply(question, state):
             comparison = _trials(normalize(turn["question"]))
             if comparison:
                 break
-        if comparison is None or _noun_base(update["object"]) != comparison.factor:
+        if comparison is None:
             return None
+        if order:
+            return (f"Во второй паре сначала {comparison.disabled}, потом {comparison.enabled}. "
+                    "Так один вариант не будет всё время попадать на поздний замер")
+        if _noun_base((start or update)["object"]) != comparison.factor:
+            return None
+        if start:
+            return "Начинать можно с любого из двух вариантов"
         return (f"Так лучше: место одно, {update['place']}. Сравни вариант {comparison.enabled} и вариант "
                 f"{comparison.disabled}. Я бы повторил пару раз, чтобы проверить, сохранится ли разница")
     if comparison.first_place == comparison.second_place:

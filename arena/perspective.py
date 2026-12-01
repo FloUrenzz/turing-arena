@@ -98,7 +98,9 @@ def perspective_reply(question, state):
         observed = _observation(question, scene)
         # A newly supplied event must be understood before inheriting a location.
         if len(parts) > 1 and observed is None:
-            return None
+            acknowledged = re.fullmatch(r"(.+?)\s*[,–—-]\s*(?:понятно|ясно)", parts[0], re.I)
+            if len(parts) != 2 or not acknowledged or acknowledged[1].lower() not in (scene.old, scene.new):
+                return None
         if observed is not None:
             scene.witnessed = observed
     if re.fullmatch(rf"где (?:же )?(?:{re.escape(scene.item)}|он|она|оно) (?:сейчас|на самом деле)"
@@ -108,9 +110,11 @@ def perspective_reply(question, state):
     action = r"(?:заглянет|посмотрит|станет искать|будет искать)"
     item = rf"(?: {re.escape(scene.item)}| его| её| ее| их)?"
     search = re.fullmatch(rf"(?:куда|где) (?:сначала )?{actor} (?:сначала )?{action}{item}(?: сначала| теперь)?", query)
-    if not search:
+    by_role = re.fullmatch(rf"(?:куда|где) (?:сначала )?{action} (?:тот|та), "
+                           rf"(?:кто|который|которая) (?:сам[а]? )?(?:{_MOVE}){item}", query)
+    if not search and not by_role:
         return None
-    who = search[1]
+    who = scene.mover.casefold() if by_role else search[1]
     if who in ("он", "она"):
         if _observation(question, scene) is None:
             return None

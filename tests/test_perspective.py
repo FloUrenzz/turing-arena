@@ -21,6 +21,10 @@ class PerspectiveChecks(unittest.TestCase):
         self.assertIn("в карман", r["text"])
         r, _ = self.ask("Куда Нина заглянет сначала?", state)
         self.assertIn("в карман", r["text"])
+        r, _ = self.ask("Под кресло — ясно. Куда заглянет та, которая сама переложила значок?", state)
+        self.assertIn("в карман", r["text"])
+        r, _ = self.ask("Куда заглянет тот, кто сам переложил кошелёк?", state)
+        self.assertNotEqual(r["intent"], "perspective")
 
     def test_observation_changes_belief_only_for_the_named_viewer(self):
         _, state = self.ask(self.question)

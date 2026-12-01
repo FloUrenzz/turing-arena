@@ -37,3 +37,10 @@ class PairedTrialChecks(unittest.TestCase):
                   self.prompt.replace("сделали", "не сделали")):
             with self.subTest(q=q):
                 self.assertNotEqual(self.ask(q)[0]["intent"], "experiment")
+
+    def test_repeat_in_reverse_order(self):
+        _, state = self.ask(self.prompt)
+        r, _ = self.ask("Почему сперва с фильтром? Если батарея садится, как изменить порядок во второй серии?", state)
+        self.assertIn("с любого", r["text"])
+        self.assertIn("сначала без фильтра, потом с фильтром", r["text"])
+        self.assertNotEqual(self.ask("Почему сперва с переходником?", state)[0]["intent"], "experiment")
