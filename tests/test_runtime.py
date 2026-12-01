@@ -14,6 +14,11 @@ def hang_worker(*args):
     time.sleep(20)
 
 
+def slow_worker(*args):
+    time.sleep(2.1)
+    return good_worker(*args)
+
+
 def fail_worker(*args):
     raise RuntimeError("internal secret should never appear")
 
@@ -31,6 +36,12 @@ def malformed_worker(*args):
 
 
 class RuntimeChecks(unittest.TestCase):
+    def test_worker_can_finish_after_two_seconds_without_a_reserve_reply(self):
+        reply = Runtime("unused", worker=slow_worker).respond("привет")
+        self.assertEqual(reply["status"], "ok")
+        self.assertEqual(reply["text"], "Привет.")
+        self.assertEqual(reply["target_seconds"], 0)
+
     def test_default_runtime_delivers_without_scheduling_sleep(self):
         runtime = Runtime("unused", worker=good_worker)
         with patch("arena.runtime.time.sleep") as sleeper:

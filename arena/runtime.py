@@ -71,12 +71,15 @@ def _validated(reply):
             "updates": deepcopy(updates)}
 
 
+MAX_WORKER_SECONDS = 6.0
+
+
 class Runtime:
-    def __init__(self, db_path, *, timed=False, worker_timeout=2.0, seed=None, worker=None, corpus_path=None):
+    def __init__(self, db_path, *, timed=False, worker_timeout=MAX_WORKER_SECONDS, seed=None, worker=None, corpus_path=None):
         self.db_path = str(db_path)
         self.corpus_path = str(corpus_path) if corpus_path is not None else None
         self.timed = timed
-        self.worker_timeout = max(0.01, min(float(worker_timeout), 2.0))
+        self.worker_timeout = max(0.01, min(float(worker_timeout), MAX_WORKER_SECONDS))
         self.seed = seed
         self.worker = worker
         self._corpus_snapshot = None
