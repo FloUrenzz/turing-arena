@@ -49,3 +49,9 @@ class PerspectiveChecks(unittest.TestCase):
         _, state = self.ask(self.question)
         _, state = self.ask("Как тебя зовут?", state)
         self.assertNotEqual(self.ask("А где значок сейчас?", state)[0]["intent"], "perspective")
+
+    def test_reported_removal_invalidates_last_location(self):
+        q = self.question.split("Куда")[0] + "Потом Нина забрала значок. Где значок сейчас?"
+        reply, _ = self.ask(q)
+        self.assertIn("Нина забрала значок", reply["text"])
+        self.assertNotIn("в карман", reply["text"])

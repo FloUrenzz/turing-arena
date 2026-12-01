@@ -23,6 +23,7 @@ class Scene:
     new: str
     move: str
     witnessed: bool | None
+    removal: str | None = None
 
 
 def _observation(text, scene):
@@ -61,6 +62,16 @@ def _scene(text):
     witnessed = False if gone and not re.search(r"вернул|вернул[аи]?сь|приш", gap) else None
     scene = Scene(first["name"], last["name"], first["object"], first["place"],
                   last["place"], last["verb"], witnessed)
+    # A later action can invalidate the last container. Only carry a specific
+    # location forward across events we can actually interpret.
+    tail = re.split(r"[.!?;]\s*", text[last.end():].strip(" .!?;"))
+    for detail in tail[:-1]:
+        taken = re.fullmatch(rf"(?:(?i:позже|потом|затем) )?({_NAME}) "
+                             rf"((?:забрал|взял)[аи]?) ({re.escape(scene.item)}|его|её|ее|их)", detail)
+        if taken:
+            scene.removal = f"{taken[1]} {taken[2]} {scene.item}"
+        elif _observation(detail, scene) is None:
+            return None
     explicit = _observation(text, scene)
     if explicit is not None:
         scene.witnessed = explicit
@@ -105,7 +116,11 @@ def perspective_reply(question, state):
             scene.witnessed = observed
     if re.fullmatch(rf"где (?:же )?(?:{re.escape(scene.item)}|он|она|оно) (?:сейчас|на самом деле)"
                     r"(?:, независимо от того, что думает [а-яё-]+)?", query):
+        if scene.removal:
+            return f"{scene.removal}. Про новое место дальше ничего не сказано"
         return f"{scene.mover} {scene.move} {scene.item} {scene.new}, там и ищи"
+    if scene.removal:
+        return None
     actor = rf"({scene.owner.casefold()}|{scene.mover.casefold()}|он|она)"
     action = r"(?:заглянет|посмотрит|станет искать|будет искать)"
     item = rf"(?: {re.escape(scene.item)}| его| её| ее| их)?"

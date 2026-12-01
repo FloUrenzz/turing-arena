@@ -33,10 +33,10 @@ class PairedTrialChecks(unittest.TestCase):
     def test_mismatched_or_unobserved_conditions_do_not_prove_a_cause(self):
         for q in (self.prompt.replace("без фильтра", "без объектива"),
                   self.prompt.replace("причиной фильтр", "причиной выдержку"),
-                  self.prompt.replace("без фильтра", "с фильтром"),
-                  self.prompt.replace("сделали", "не сделали")):
+                  self.prompt.replace("без фильтра", "с фильтром")):
             with self.subTest(q=q):
                 self.assertNotEqual(self.ask(q)[0]["intent"], "experiment")
+        self.assertIn("Одной из проб нет", self.ask(self.prompt.replace("сделали", "не сделали"))[0]["text"])
 
     def test_repeat_in_reverse_order(self):
         _, state = self.ask(self.prompt)

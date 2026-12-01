@@ -56,6 +56,7 @@ class Trials:
     enabled: str
     disabled: str
     factor: str
+    complete: bool
 
 
 def _trials(text):
@@ -65,14 +66,17 @@ def _trials(text):
     factor = _FACTOR.search(text[trials.end():])
     if factor is None or not text.rstrip().endswith("?"):
         return None
-    left, right = (_condition(trials[group]) for group in ("a", "b"))
+    phrases = [trials[group] for group in ("a", "b")]
+    skipped = re.compile(r"\bне (?=сняли|снимали|записали|записывали|проверили|провели|измерили|поставили|сделали)")
+    complete = not any(skipped.search(phrase) for phrase in phrases)
+    left, right = (_condition(skipped.sub("", phrase)) for phrase in phrases)
     if left is None or right is None or (left["mode"] == "без") == (right["mode"] == "без"):
         return None
     if len({_noun_base(word) for word in (factor[1], left["object"], right["object"])}) != 1:
         return None
     enabled, disabled = (right, left) if left["mode"] == "без" else (left, right)
     return Trials(left["place"], right["place"], enabled["mode"] + " " + enabled["object"],
-                  "без " + disabled["object"], _noun_base(factor[1]))
+                  "без " + disabled["object"], _noun_base(factor[1]), complete)
 
 
 def trial_reply(question, state):
@@ -105,6 +109,8 @@ def trial_reply(question, state):
             return "Начинать можно с любого из двух вариантов"
         return (f"Так лучше: место одно, {update['place']}. Сравни вариант {comparison.enabled} и вариант "
                 f"{comparison.disabled}. Я бы повторил пару раз, чтобы проверить, сохранится ли разница")
+    if not comparison.complete:
+        return "Одной из проб нет, так что сравнить результаты пока не получится"
     if comparison.first_place == comparison.second_place:
         return (f"Место то же. Если остальное тоже одинаково, варианты {comparison.enabled} и "
                 f"{comparison.disabled} можно сравнить. Ещё бы проверить, повторяется ли результат")
