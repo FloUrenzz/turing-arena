@@ -6,6 +6,7 @@ import unicodedata
 
 from .lexicon import Lexicon, normalize
 from .comparisons import compare_options
+from .change import change_reply
 from .sentences import make_sentence
 from .introductions import parse_introduction
 from .arithmetic import clock_reply, parse_arithmetic, is_arithmetic_request
@@ -365,6 +366,11 @@ def _generate_rules(question, state, lexicon, seed=None):
             return out("Этот пример не получилось посчитать. Напиши его попроще?", "math", fallback=True)
     if is_arithmetic_request(original):
         return out("Напиши числа и действие, например: умножь 12 на 7", "math", fallback=True)
+
+    change = change_reply(full, previous_topic)
+    if change:
+        answer, change_topic = change
+        return out(answer, "social", change_topic)
 
     introduction = parse_introduction(original)
     if introduction:
