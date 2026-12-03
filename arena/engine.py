@@ -19,6 +19,7 @@ from .geography import geography_reply
 from .gibberish import classify_gibberish
 from .edge import edge_reply, late_edge_reply
 from .casual import casual_reply
+from .talk import early_talk_reply, talk_reply
 from .topic_fallbacks import CASUAL_FALLBACK, TOPIC_FOLLOWUPS, topic_fallback
 
 
@@ -309,6 +310,10 @@ def _answer_one(question, state, lexicon, seed, corpus_path, corpus):
                          "trace": ["conversation: current turn and previous reply"], "updates": {}}
             elif (late := late_edge_reply(question, state)) is not None:
                 return _edge_out(late)
+            elif (talk := talk_reply(question, state)) is not None and not reply["updates"]:
+                reply = {"text": talk["text"], "intent": "conversation", "topic": talk["topic"],
+                         "concepts": reply["concepts"], "facts": [], "fallback": False,
+                         "trace": [talk["topic"]], "updates": {}}
             elif corpus is not None:
                 match = (corpus.match_jury(question, keywords=True) or
                          corpus.match_approximate(question, state.get("history", [])))
@@ -377,6 +382,9 @@ def _generate_rules(question, state, lexicon, seed=None):
         return unknown("Столько всего сразу не разберу. Можешь задать вопрос покороче?")
     if not full:
         return unknown("Кажется, вопрос не дошёл. Повторишь?")
+    early = early_talk_reply(original, state)
+    if early:
+        return out(early["text"], "conversation", early["topic"])
     anecdote = anecdote_reply(full, state, lexicon, rng)
     if anecdote:
         answer, intent, topic = anecdote
