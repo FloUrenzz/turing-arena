@@ -145,11 +145,26 @@ def _is_identity(text):
                 _IDENTITY.fullmatch(text) and re.search(r"\bили\b", text) or _IDENTITY_LOOSE.search(text))
 
 
+# Допытывается без слова «бот»: «ну серьезно скажи». Считается только сразу после ответа «угадай».
+_INSIST = re.compile(
+    r"(?:(?:ну|а|нет|да|и|же|так|мне|уже|все|всетаки|таки|все таки|пожалуйста|серьезно|реально|правда|честно|"
+    r"точно|вообще|давай|без шуток|скажи|ответь|отвечай|признайся|признавайся|колись|не увиливай|"
+    r"не уходи от ответа|да или нет|кто ты(?: такой| тогда)?)(?: |$))+")
+_INSIST_CORE = re.compile(
+    r"(?<!\w)(?:серьезно|честно|скажи|ответь|отвечай|признайся|признавайся|колись|не увиливай|"
+    r"не уходи от ответа|без шуток|да или нет|все таки|всетаки|кто ты)(?!\w)")
+# «нет, ты бот?» это тот же вопрос, только настойчивее.
+_AGAIN = re.compile(r"^(?:(?:нет|да|ну|а|и)\s+)+")
+
+
 def identity_reply(text, state):
-    if not _is_identity(text):
+    history = state.get("history", [])
+    guessing = bool(history) and history[-1].get("topic") == "identity_guess"
+    insisting = guessing and bool(_INSIST.fullmatch(text) and _INSIST_CORE.search(text))
+    if not insisting and not _is_identity(text) and not (guessing and _is_identity(_AGAIN.sub("", text))):
         return None
-    earlier = sum(1 for turn in state.get("history", [])
-                  if turn.get("intent") == "identity" and _is_identity(norm(turn.get("question", ""))))
+    earlier = sum(1 for turn in history if turn.get("topic") == "identity_guess" or
+                  turn.get("intent") == "identity" and _is_identity(norm(turn.get("question", ""))))
     if earlier == 0:
         if _AI_ONLY.search(text) and not re.search(r"человек|бот|робот|живой", text):
             return None  # прежнее правило: «А сам как думаешь?»

@@ -585,7 +585,10 @@ def _generate_rules(question, state, lexicon, seed=None):
             lead = "Ты говорил, что не любишь " if negative else "Ты говорил, что любишь "
             return out(lead + lexicon.noun(liked[-1]) + ".", "recall", liked[-1])
         return unknown("Ты пока не говорил, что тебе не нравится." if negative else "Ты пока не говорил, что тебе нравится.")
-    if re.search(r"перв\w* вопрос|самом начале|сначала (?:спросил|спросила)", focus):
+    if re.search(r"перв\w* вопрос|самом начале|сначала (?:спросил|спросила)|"
+                 r"что я (?:у тебя |тебя )?(?:в начале |вначале |сначала )(?:у тебя |тебя )?(?:спрашивал|спросил)|"
+                 r"что я (?:у тебя |тебя )?(?:спрашивал|спросил)\w* (?:у тебя )?(?:в начале|вначале|сначала)"
+                 r"(?: разговора| чата)?[\s?!.]*$", focus):
         first = state.get("first_question")
         if first:
             return out(["Первым был вопрос: «" + clean_text(first)[:220] + "»."], "recall")
