@@ -513,6 +513,8 @@ def arithmetic_followup(question, history):
         if last != last.to_integral() or abs(last) < 1:
             return None, f"Это {_format(last * 100)}%"
         return None, "А от какого числа считать проценты?"
+    if re.fullmatch(r"(?:(?:а|теперь|и) )?округли(?: (?:это|его|результат|ответ|до целого|пожалуйста))*", text):
+        return f"({last.quantize(decimal.Decimal(1), rounding=decimal.ROUND_HALF_UP)})", None
     body = re.sub("^" + _STEP_LEAD, "", text)
     body = re.sub(_STEP_TAIL + "$", "", body)
     for pattern, operator in _STEP:

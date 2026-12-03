@@ -86,6 +86,15 @@ class SpokenForms(unittest.TestCase):
         self.assertIn("Материться не буду", self.talk("скажи матное слово")[0])
         self.assertIn("Под диктовку", self.talk("скажи слово банан")[0])
 
+    def test_memory_calendar_and_rounding(self):
+        replies = self.talk("меня зовут Тимур и я люблю футбол", "что ты запомнил обо мне")
+        self.assertEqual(replies[1], "Помню: тебя зовут Тимур и ты писал, что любишь футбол")
+        self.assertEqual(self.talk("сколько будет 100 разделить на 8", "округли", "а умножь на 4"), ["12.5", "13", "52"])
+        self.assertTrue(self.talk("сколько дней до нового года")[0].startswith("Дней до Нового года: "))
+        replies = self.talk("расскажи что нибудь интересное", "а еще")
+        self.assertNotEqual(*replies)
+        self.assertIn("пункта", self.talk("я боюсь забыть текст", "а если реально забуду")[1])
+
 
 if __name__ == "__main__":
     unittest.main()
