@@ -21,6 +21,8 @@ from .edge import edge_reply, late_edge_reply
 from .casual import casual_reply
 from .facts import fact_reply
 from .talk import early_talk_reply, talk_reply
+from .followup import (anchor, arithmetic_followup, classify, followup_reply, weak,
+                       what_if_condition, what_if_question, CLARIFY)
 from .topic_fallbacks import CASUAL_FALLBACK, TOPIC_FOLLOWUPS, topic_fallback
 
 
@@ -300,6 +302,13 @@ def _answer_one(question, state, lexicon, seed, corpus_path, corpus):
                 match = (corpus.match_expansion(question) or corpus.match_jury(question, keywords=True))
             else:
                 match = (corpus.match(question, state.get("history", [])) or corpus.match_jury(question))
+        # A short continuation leans on the previous answer. A corpus row
+        # written for this exact context (score above 1) still wins.
+        if (reply["intent"] == "unknown" and not author_request and not generic_travel_advice
+                and state.get("history") and (match is None or match.get("score", 0) <= 1.0)):
+            followup = _followup(question, state, lexicon, seed, corpus_path, corpus)
+            if followup is not None:
+                return followup
         if match is None and not generic_travel_advice:
             if author_request:
                 return {**reply, "text": books["clauses"][0], "intent": "unknown", "topic": "literature",
@@ -335,6 +344,39 @@ def _answer_one(question, state, lexicon, seed, corpus_path, corpus):
                 reply = {**reply, "text": TOPIC_FOLLOWUPS[topic], "intent": "topic_fallback",
                          "topic": "corpus:" + topic, "trace": [f"topic={topic}; method=expansion-topic"]}
     return reply
+
+
+_WHAT_IF_INTENTS = {"social", "advice", "explanation", "clock", "knowledge", "geography", "perspective",
+                    "experiment", "choice", "reason", "preference", "tone", "math"}
+
+
+def _followup(question, state, lexicon, seed, corpus_path, corpus):
+    """Short continuation of the previous turn, or None to keep the usual order."""
+    if conversational_reply(question, state) is not None:
+        return None
+    history = state.get("history", [])
+
+    def wrap(text, intent, topic, trace, facts=()):
+        return {"text": text, "intent": intent, "topic": topic, "concepts": [], "facts": list(facts),
+                "fallback": False, "updates": {}, "trace": trace}
+
+    found = followup_reply(question, state)
+    if found is not None:
+        return wrap(found["text"], found["intent"], found["topic"], found["trace"])
+    condition = what_if_condition(question)
+    if condition is None:
+        return None
+    base = anchor(history)
+    if weak(base):
+        return wrap(CLARIFY["if"][0], "followup_clarify", None, ["followup=if:clarify"])
+    merged = what_if_question(condition, history)
+    if merged is not None:
+        again = _answer_one(merged, state, lexicon, seed, corpus_path, corpus)
+        if (not again["fallback"] and not again["updates"] and again["intent"] in _WHAT_IF_INTENTS
+                and again["text"].rstrip(" .") != base.get("text", "").rstrip(" .")):
+            return {**again, "trace": ["followup=if: " + merged] + again["trace"]}
+    return wrap("Тогда многое зависит от деталей. Что именно поменяется?", "followup", base.get("topic"),
+                ["followup=if:generic"])
 
 
 def _chat_style(reply):
@@ -427,6 +469,17 @@ def _generate_rules(question, state, lexicon, seed=None):
     if clock is not None:
         answer, clock_topic = clock
         return out(answer, "clock", clock_topic)
+    step = arithmetic_followup(original, history)
+    if step is not None:
+        expression, said = step
+        if said is not None:
+            return out(said, "math", "math:percent")
+        try:
+            return out(calculate(expression), "math", "math:chain")
+        except ZeroDivisionError:
+            return out("На ноль делить нельзя", "math")
+        except (ValueError, SyntaxError, decimal.DecimalException, OverflowError):
+            return out("Этот пример не получилось посчитать. Напиши его попроще?", "math", fallback=True)
     expression = parse_arithmetic(original)
     if expression is not None:
         try:
@@ -614,7 +667,10 @@ def _generate_rules(question, state, lexicon, seed=None):
             continue
         if not set(lexicon.find(qualifier[1])) & physical_scope:
             unknown_container = True
-    if topic == "rainbow" and (explanation or followup or asks_when) and not personal_cause and not unrelated_relation and not unknown_container:
+    # «а ты?», «и что дальше?», «серьёзно?» answer the previous turn, not repeat the cause.
+    elliptic = classify(original) in ("you", "next", "really", "where")
+    if (topic == "rainbow" and (explanation or followup or asks_when) and not personal_cause
+            and not unrelated_relation and not unknown_container and not elliptic):
         if asks_when or re.search(r"без солн|ночью|всегда|каждого дожд|любого дожд|нет солн|каких услов|почему не|"
                                   r"\bне\s+(?:появ|возник|образ|видно|видна|видим)", full):
             return knowledge(["rainbow_conditions"], "explanation", "rainbow")

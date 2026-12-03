@@ -261,6 +261,10 @@ def parse_arithmetic(text):
     explicit = bool(prefix)
     if prefix:
         text = text[prefix.end():]
+    # «сколько будет сто двадцать пять на восемь»: «на» между двумя числами значит умножение.
+    by = re.fullmatch(r'(.+?)\s+на\s+(.+)', text) if explicit else None
+    if by and _number(by[1]) is not None and _number(by[2]) is not None:
+        return _binary(by[1], by[2], '*')
     multiple = re.fullmatch(r'(дважды|трижды)\s+(.+)', text)
     if multiple and _number(multiple[2]) is not None:
         return _binary('2' if multiple[1] == 'дважды' else '3', multiple[2], '*')
