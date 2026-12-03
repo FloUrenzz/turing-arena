@@ -21,6 +21,7 @@ from .edge import edge_reply, late_edge_reply
 from .casual import casual_reply
 from .facts import fact_reply
 from .talk import early_talk_reply, talk_reply
+from .jury import jury_reply, late_jury_reply, memory_reply
 from .followup import (anchor, arithmetic_followup, classify, followup_reply, weak,
                        what_if_condition, what_if_question, CLARIFY)
 from .topic_fallbacks import CASUAL_FALLBACK, TOPIC_FOLLOWUPS, topic_fallback
@@ -165,6 +166,20 @@ def _edge_out(edge):
             "facts": [], "fallback": edge.get("fallback", False), "updates": {}, "trace": ["edge=" + edge["id"]]}
 
 
+def _jury_out(found):
+    return {"text": found["text"], "intent": found["intent"], "topic": found["topic"], "concepts": [],
+            "facts": [], "fallback": found["intent"] in ("honest_unknown", "clarification"), "updates": {},
+            "trace": [found["topic"]]}
+
+
+def _is_request(question):
+    """Вопрос или поручение: на них нельзя отвечать угаданной темой."""
+    return "?" in question or bool(re.match(
+        r"\W*(?:(?:а|и|ну|так|слушай|скажи|кстати)\W+)*(?:что|чего|чем|кто|кого|где|куда|откуда|когда|почему|зачем|"
+        r"как(?:ой|ая|ое|ие)?|сколько|можешь|сможешь|умеешь|расскажи|скажи|назови|выведи|покажи|напиши|дай|скинь|"
+        r"переведи|посчитай|объясни)\b", normalize(question)))
+
+
 def _corpus_reply(match, concepts):
     method = match.get('method', 'exact-or-paraphrase')
     return {"text": match["text"], "intent": "corpus", "topic": "corpus:" + match["topic"],
@@ -207,7 +222,12 @@ def generate(question, state, db_path, seed=None, *, corpus_path=None, corpus_sn
         return {"text": text, "intent": "clarification", "topic": None,
                 "concepts": [], "facts": [], "fallback": False, "updates": {},
                 "trace": [f"gibberish: {noise.kind}; script={noise.script}"]}
+    own = memory_reply(question, state)
+    if own is not None:
+        return _chat_style(_jury_out(own))
     edge = edge_reply(question, state) if isinstance(question, str) else None
+    if edge is None and (found := jury_reply(question, state)) is not None:
+        return _chat_style(_jury_out(found))
     if edge is not None:
         return _chat_style(_edge_out(edge))
     lexicon = Lexicon(db_path)
@@ -265,6 +285,8 @@ def generate(question, state, db_path, seed=None, *, corpus_path=None, corpus_sn
         options = ("Сходу не объясню, боюсь напутать.", "Точно не помню, как это работает.")
         recent = {turn["text"].rstrip(".") for turn in state.get("history", [])[-2:]}
         reply = {**reply, "text": next((line for line in options if line.rstrip(".") not in recent), options[0])}
+    if reply["fallback"] and not reply["updates"] and (late := late_jury_reply(question)) is not None:
+        reply = _jury_out(late)
     # Only the wording of the generic reserve changes; it stays a fallback.
     if reply["fallback"] and reply["text"] == CASUAL_FALLBACK and isinstance(question, str)             and question.strip() and len(question) <= 4000:
         kind, text = casual_reply(question, state)
@@ -338,7 +360,8 @@ def _answer_one(question, state, lexicon, seed, corpus_path, corpus):
             reply = {"text": topical["text"], "intent": "topic_fallback", "topic": topical["topic"],
                      "concepts": [], "facts": [], "fallback": False, "updates": {},
                      "trace": ["topic: unsupported question; " + topical["topic"]]}
-        elif reply["text"] == CASUAL_FALLBACK and corpus is not None and not reply["updates"]:
+        elif (reply["text"] == CASUAL_FALLBACK and corpus is not None and not reply["updates"]
+              and not _is_request(question)):
             topic = corpus.match_expansion_topic(question)
             if topic in TOPIC_FOLLOWUPS:
                 reply = {**reply, "text": TOPIC_FOLLOWUPS[topic], "intent": "topic_fallback",
@@ -529,7 +552,7 @@ def _generate_rules(question, state, lexicon, seed=None):
     declared = _stated_preferences(full, lexicon)
     if declared:
         updates["user_preferences"] = declared
-    if re.search(r"как меня зовут|как(?:ое)? (?:у меня )?имя|как(?:ое)? мое имя|как ко мне обращаться|"
+    if re.search(r"как меня (?:зовут|звать)|как(?:ое)? (?:у меня )?имя|как(?:ое)? мое имя|как ко мне обращаться|"
                  r"(?:помнишь|запомнил|не забыл) (?:мое )?имя|мое имя (?:еще )?(?:помнишь|запомнил|не забыл)|"
                  r"помнишь (?:как меня зовут|меня)|назови мое имя", focus) or re.fullmatch(
             # Short forms count only as the whole question: «а мое имя?»
@@ -566,8 +589,15 @@ def _generate_rules(question, state, lexicon, seed=None):
         if first:
             return out(["Первым был вопрос: «" + clean_text(first)[:220] + "»."], "recall")
         return out("Это наш первый вопрос.", "recall")
+    if re.search(r"что я (?:только что |сейчас |перед этим )?(?:сказал|написал|спросил)", focus) and history:
+        previous = clean_text(history[-1].get("question", ""))[:220]
+        if previous:
+            return out(["Ты написал: «" + previous + "»"], "recall")
+    if history and re.search(r"что (?:ты )?(?:ответил|сказал)|повтори (?:свой )?ответ", focus) or history and re.fullmatch(
+            r"(?:а |ну )?повтори(?: (?:еще раз|пожалуйста|плиз))*", full.strip(" ?!.")):
+        return out(history[-1]["text"], "recall", history[-1].get("topic"))
     if re.search(r"что (?:ты )?(?:ответил|сказал)|повтори (?:свой )?ответ", focus):
-        return out(history[-1]["text"], "recall", history[-1].get("topic")) if history else out("Я ещё ничего не отвечал.", "recall")
+        return out("Я ещё ничего не отвечал.", "recall")
 
     geography = geography_reply(original)
     if geography is not None:

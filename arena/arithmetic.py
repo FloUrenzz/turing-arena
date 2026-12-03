@@ -246,6 +246,45 @@ def clock_reply(text, prior_topic=None):
     return f"В {hour:02}:{minute:02}{when}", f"clock:{value}"
 
 
+_POWERS = {'второй': 2, 'третьей': 3, 'четвертой': 4, 'пятой': 5, 'шестой': 6,
+           'седьмой': 7, 'восьмой': 8, 'девятой': 9, 'десятой': 10}
+_PARTS = {'половина': 2, 'половину': 2, 'треть': 3, 'четверть': 4}
+_UNIT_STEPS = ((r'секунд\w*', r'минут\w*', 60), (r'минут\w*', r'час\w*', 60),
+               (r'часов', r'(?:дн\w+|сутк\w+|суток)', 24), (r'метров', r'(?:километр\w*|км)', 1000),
+               (r'грамм\w*', r'(?:килограмм\w*|кг)', 1000))
+
+
+def _special(text):
+    """Проценты, доли, степени, корень и перевод единиц целиком."""
+    text = re.sub(r'^а\s+', '', text)
+    percent = re.fullmatch(r'(.+?)\s*(?:%|процент(?:а|ов)?)\s+от\s+(.+)', text)
+    if percent and _number(percent[1]) is not None and _number(percent[2]) is not None:
+        return _expression(f'({_number(percent[2])})*({_number(percent[1])})/100')
+    part = re.fullmatch(r'(?:(\d{1,3})\s*/\s*(\d{1,3})|(половин[ау]|треть|четверть))\s+(?:от\s+)?(.+)', text)
+    if part and _number(part[4]) is not None:
+        top, bottom = (part[1], part[2]) if part[1] else ('1', str(_PARTS[part[3]]))
+        if int(bottom):
+            return _expression(f'({_number(part[4])})*{int(top)}/{int(bottom)}')
+    root = re.fullmatch(r'(?:квадратный\s+)?корень\s+(?:квадратный\s+)?(?:из\s+)?(\d{1,12})', text)
+    if root:
+        value = int(int(root[1]) ** 0.5 + 0.5)
+        return str(value) if value * value == int(root[1]) else None
+    power = re.fullmatch(r'(.+?)\s+в\s+(?:(квадрате|кубе)|степени\s+(.+)|(\S+)\s+степени)', text)
+    if power and _number(power[1]) is not None:
+        if power[2]:
+            exponent = 2 if power[2] == 'квадрате' else 3
+        else:
+            word = power[3] or power[4]
+            exponent = _POWERS.get(word) or _number(word)
+        if exponent is not None and str(exponent).isdigit() and int(exponent) <= 10:
+            return _expression(f'({_number(power[1])})**{int(exponent)}')
+    for small, large, factor in _UNIT_STEPS:
+        unit = re.fullmatch(rf'(?:{small})\s+в\s+(.+?)\s+{large}', text)
+        if unit and _number(unit[1]) is not None:
+            return _expression(f'({_number(unit[1])})*{factor}')
+    return None
+
+
 def parse_arithmetic(text):
     """Return a safe expression or None; never select a substring of a story.
 
@@ -259,12 +298,16 @@ def parse_arithmetic(text):
     text = re.sub(r'^пожалуйста[, ]+|[, ]+пожалуйста$', '', text).strip()
     prefix = re.match(r'^(?:а\s+)?(?:сколько(?:\s+(?:будет|получится))?|посчитай|вычисли|реши(?:\s+пример)?)(?:\s*:\s*|\s+)', text)
     explicit = bool(prefix)
+    text = re.sub(r'^а\s+(?=\d)', '', text)
     if prefix:
         text = text[prefix.end():]
     # «сколько будет сто двадцать пять на восемь»: «на» между двумя числами значит умножение.
     by = re.fullmatch(r'(.+?)\s+на\s+(.+)', text) if explicit else None
     if by and _number(by[1]) is not None and _number(by[2]) is not None:
         return _binary(by[1], by[2], '*')
+    special = _special(text)
+    if special is not None:
+        return special
     multiple = re.fullmatch(r'(дважды|трижды)\s+(.+)', text)
     if multiple and _number(multiple[2]) is not None:
         return _binary('2' if multiple[1] == 'дважды' else '3', multiple[2], '*')
