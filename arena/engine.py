@@ -19,6 +19,7 @@ from .geography import geography_reply
 from .gibberish import classify_gibberish
 from .edge import edge_reply, late_edge_reply
 from .casual import casual_reply
+from .facts import fact_reply
 from .talk import early_talk_reply, talk_reply
 from .topic_fallbacks import CASUAL_FALLBACK, TOPIC_FOLLOWUPS, topic_fallback
 
@@ -518,6 +519,9 @@ def _generate_rules(question, state, lexicon, seed=None):
     geography = geography_reply(original)
     if geography is not None:
         return out(geography["text"], "geography", geography["topic"], [geography["rule"]])
+    fact = fact_reply(original)
+    if fact is not None:
+        return out(fact["text"], "knowledge", fact["topic"])
 
     is_aitu = re.search(r"\b(?:аиту|aitu|astana it university)\b", full)
     asks_registrar = re.search(r"\b(?:офис[а-я]*\s+рег(?:а|истратора|истрации)?|регистратор[а-я]*)\b", full)
