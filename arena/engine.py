@@ -17,6 +17,7 @@ from .arithmetic import clock_reply, parse_arithmetic, is_arithmetic_request
 from .smalltalk import after_topic_switch, conversational_reply, courtesy_question, strip_question_preamble
 from .geography import geography_reply
 from .gibberish import classify_gibberish
+from .edge import edge_reply, late_edge_reply
 from .topic_fallbacks import CASUAL_FALLBACK, TOPIC_FOLLOWUPS, topic_fallback
 
 
@@ -154,6 +155,11 @@ def _join_answers(first, second):
         max(reducible, key=lambda group: len(" ".join(group))).pop()
 
 
+def _edge_out(edge):
+    return {"text": edge["text"], "intent": edge["intent"], "topic": edge["topic"], "concepts": [],
+            "facts": [], "fallback": edge.get("fallback", False), "updates": {}, "trace": ["edge=" + edge["id"]]}
+
+
 def _corpus_reply(match, concepts):
     method = match.get('method', 'exact-or-paraphrase')
     return {"text": match["text"], "intent": "corpus", "topic": "corpus:" + match["topic"],
@@ -196,6 +202,9 @@ def generate(question, state, db_path, seed=None, *, corpus_path=None, corpus_sn
         return {"text": text, "intent": "clarification", "topic": None,
                 "concepts": [], "facts": [], "fallback": False, "updates": {},
                 "trace": [f"gibberish: {noise.kind}; script={noise.script}"]}
+    edge = edge_reply(question, state) if isinstance(question, str) else None
+    if edge is not None:
+        return _chat_style(_edge_out(edge))
     lexicon = Lexicon(db_path)
     pair = _question_pair(question) if isinstance(question, str) else None
     polite = courtesy_question(question) if isinstance(question, str) else None
@@ -293,6 +302,8 @@ def _answer_one(question, state, lexicon, seed, corpus_path, corpus):
                 reply = {"text": casual["text"], "intent": "conversation", "topic": casual["topic"],
                          "concepts": reply["concepts"], "facts": [], "fallback": False,
                          "trace": ["conversation: current turn and previous reply"], "updates": {}}
+            elif (late := late_edge_reply(question, state)) is not None:
+                return _edge_out(late)
             elif corpus is not None:
                 match = (corpus.match_jury(question, keywords=True) or
                          corpus.match_approximate(question, state.get("history", [])))
