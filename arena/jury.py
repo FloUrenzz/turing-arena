@@ -415,6 +415,6 @@ def late_jury_reply(question):
         return _result("claim", "Такого не слышал. Без надёжного источника я бы не поверил", "honest_unknown")
     if _OTHERS_TASTE.fullmatch(text):
         return _result("others_taste", "Чужие вкусы мне неизвестны. Лучше спросить напрямую", "honest_unknown")
-    if _LATE_TELL.fullmatch(text) and not re.search(r"\b(?:себе|себя|тебе|тебя|меня|мне|нас|нем|ней|этом)\b", text):
+    if _LATE_TELL.fullmatch(text) and not re.search(r"\b(?:себе|себя|тебе|тебя|меня|мне|нас|нем|ней|этом|сво\w+|тво\w+)\b", text):
         return _result("tell", "Толком про это не знаю, а выдумывать не буду", "honest_unknown")
     return None
