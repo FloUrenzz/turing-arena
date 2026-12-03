@@ -142,6 +142,16 @@ class EdgeCaseChecks(unittest.TestCase):
             self.assertIsNone(edge_id(reply))
             self.assertIn(fact, reply["facts"])
 
+    def test_typical_places_get_a_real_answer(self):
+        reply = self.ask("Где обычно стоит охрана в торговом центре?")
+        self.assertEqual(edge_id(reply), "place_mall_security")
+        self.assertIn("вход", reply["text"])
+        self.assertEqual(edge_id(self.ask("где охрана в аиту?")), "place_building_security")
+        self.assertEqual(edge_id(self.ask("где в тц туалет?")), "place_mall_toilet")
+        for question in ("Как устроиться охранником в ТЦ?", "Почему охрана в магазине ходит за мной?"):
+            with self.subTest(question=question):
+                self.assertNotIn(edge_id(self.ask(question)) or "", ("place_mall_security", "place_building_security"))
+
     def test_common_chat_is_untouched(self):
         for question in ("Привет, как дела?", "Что делаешь?", "Я люблю кофе", "Сколько будет 2 плюс 2?",
                          "Как тебя зовут?", "Почему небо голубое?", "Расскажи анекдот", "Мне грустно",
