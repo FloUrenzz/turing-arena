@@ -5,6 +5,7 @@ import tempfile
 import unittest
 
 from arena.corpus import Corpus
+from arena.casual import REPLIES
 from arena.data import ensure_demo_database
 from arena.engine import generate
 from arena.expansion_corpus import BASE_NAME, EXPANSION_NAME, JURY_NAME, lookup_key, utterance_key
@@ -102,7 +103,8 @@ class ExpansionCorpusChecks(unittest.TestCase):
             self.assertTrue(broad['fallback'])
             unknown = generate('Зигзаг будто растаял', initial_state(), knowledge,
                                corpus_snapshot=corpus)
-            self.assertEqual(unknown['text'], 'Рассказывай, я слушаю')
+            self.assertIn(unknown['text'] + ' ', [line.rstrip(' .') + ' ' for line in REPLIES['unclear']])
+            self.assertTrue(unknown['fallback'])
 
     def test_jury_corpus_is_used_for_exact_and_keyword_matches(self):
         with tempfile.TemporaryDirectory() as directory:

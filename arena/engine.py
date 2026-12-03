@@ -18,6 +18,7 @@ from .smalltalk import after_topic_switch, conversational_reply, courtesy_questi
 from .geography import geography_reply
 from .gibberish import classify_gibberish
 from .edge import edge_reply, late_edge_reply
+from .casual import casual_reply
 from .topic_fallbacks import CASUAL_FALLBACK, TOPIC_FOLLOWUPS, topic_fallback
 
 
@@ -260,6 +261,10 @@ def generate(question, state, db_path, seed=None, *, corpus_path=None, corpus_sn
         options = ("Сходу не объясню, боюсь напутать.", "Точно не помню, как это работает.")
         recent = {turn["text"].rstrip(".") for turn in state.get("history", [])[-2:]}
         reply = {**reply, "text": next((line for line in options if line.rstrip(".") not in recent), options[0])}
+    # Only the wording of the generic reserve changes; it stays a fallback.
+    if reply["fallback"] and reply["text"] == CASUAL_FALLBACK and isinstance(question, str)             and question.strip() and len(question) <= 4000:
+        kind, text = casual_reply(question, state)
+        reply = {**reply, "text": text, "trace": reply["trace"] + ["casual=" + kind]}
     return _chat_style(reply)
 
 
@@ -429,7 +434,7 @@ def _generate_rules(question, state, lexicon, seed=None):
         answer, change_topic = change
         return out(answer, "social", change_topic)
 
-    introduction = parse_introduction(original)
+    introduction = parse_introduction(original, state.get("user_name"))
     if introduction:
         updates["user_name"] = introduction[0]
     reciprocal = re.fullmatch(
@@ -464,7 +469,10 @@ def _generate_rules(question, state, lexicon, seed=None):
         updates["user_preferences"] = declared
     if re.search(r"как меня зовут|как(?:ое)? (?:у меня )?имя|как(?:ое)? мое имя|как ко мне обращаться|"
                  r"(?:помнишь|запомнил|не забыл) (?:мое )?имя|мое имя (?:еще )?(?:помнишь|запомнил|не забыл)|"
-                 r"помнишь (?:как меня зовут|меня)|назови мое имя", focus):
+                 r"помнишь (?:как меня зовут|меня)|назови мое имя", focus) or re.fullmatch(
+            # Short forms count only as the whole question: «а мое имя?»
+            r"(?:(?:а|и|ну|так|тогда|кстати)\s+)*(?:мое имя|имя мое|какое мое имя|мое имя какое|"
+            r"как мое имя|как зовут меня|меня как зовут|как меня же зовут)", focus.strip(" ?!.,")):
         name = updates.get("user_name") or state.get("user_name")
         return out("Кнш, " + name + " же" if name else "Ты ещё не говорил, как тебя зовут",
                    "recall", "name", fallback=not bool(name))

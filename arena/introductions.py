@@ -8,14 +8,29 @@ _PREFACE = re.compile(
     r"^(?:(?:привет|салам|салем|сәлем|ку|хай|здравствуй(?:те)?|"
     r"добрый (?:день|вечер)|кстати|ну|нет|точнее|вообще-то|короче|"
     r"в общем|если что|на самом деле|ты перепутал|поправлю тебя)[\s,!.:]+)+", re.I)
+# Corrections and fillers allowed before an explicit naming phrase. The shorthand
+# «я ...» keeps the narrower list above, or ordinary sentences would become names.
+_NAMING_PREFACE = re.compile(
+    r"^(?:(?:привет|салам|салем|сәлем|ку|хай|здравствуй(?:те)?|добрый (?:день|вечер)|"
+    r"кстати|ну|нет|неа|не(?=\s*,)|да|а|и|же|так|ладно|точнее|вообще-то|вообще|короче|"
+    r"в общем|если что|на самом деле|не так|неправильно|неверно|"
+    r"ты (?:перепутал|ошибся)|поправлю тебя|"
+    r"я (?:же )?(?:сказал|сказала|говорил|говорила))[\s,!.:—–-]+)+", re.I)
+# «меня Дана зовут» and «Дана меня зовут».
+_INVERTED = re.compile(
+    r"^(?:меня\s+(?P<middle>[^,.!?;:]{1,60}?)\s+зовут|"
+    r"(?P<first>(?!меня\b)[^,.!?;:]{1,60}?)\s+меня\s+зовут)(?!\w)", re.I)
+_TRAILING_FILLER = re.compile(
+    r"^(?:\s*,?\s*(?:кстати|если что|вообще-то|вообще|запомни|пожалуйста|пж|"
+    r"ты (?:перепутал|ошибся)))+(?=\s*(?:[,.!?;)]|$))", re.I)
 _EXPLICIT = re.compile(
     r"^(?:меня\s+зовут|зовут\s+меня|мо[её]\s+имя|имя\s+мо[её]|"
     r"зови(?:те)?\s+меня|называй\s+меня|можешь\s+(?:звать|называть)\s+меня)"
-    r"(?:\s*[:=]\s*|\s+)", re.I)
+    r"(?:\s*[:=—–-]\s*|\s+)", re.I)
 # These words denote states, roles or grammar, not a short introduction.
 # Explicit naming phrases accept unfamiliar names and nicknames in any alphabet.
 _NOT_NAME = set("""
-    не как кто что почему никто нигде никак домой гулять кушать есть спать
+    не как какой какое какая какие каков какова кто что почему никто нигде никак домой гулять кушать есть спать
     я ты он она мы вы они а и но мой моя мое моё твой твоя очень привет
     на в во из с со за по к ко от до у о об при без для через
     тут там здесь туда оттуда дома назад рядом сегодня завтра вчера сейчас
@@ -37,7 +52,23 @@ _NOT_NAME = set("""
     задумчивый задумчивая грустный грустная счастливый счастливая смешной смешная
     печальный печальная сонный сонная уставшая довольный довольная занятый занятая
     синий синяя красный красная хороший хорошая плохой плохая голодная одинокий одинокая
+    иначе так этак всяко все всех всем многие кто-то никто народ люди
+    мама мать папа отец родители бабушка дедушка брат сестра жена муж тетя дядя
+    друзья ребята пацаны девочки девчонки мальчики коллеги одногруппники одноклассники соседи
+    босс начальник шеф препод преподаватель тренер
+    замуж обратно наверх вниз вперед отсюда куда зачем где когда потому
+    опять снова постоянно часто всегда иногда вечно срочно давно громко настойчиво щас ща
+    это вот правильно неправильно верно неверно также тебя меня его ее их нас вас сам сама
+    пошел пошла пошутил пошутила передумал передумала говорил говорила выбрал выбрала ждал ждала
+    выступил выступила обнаружил обнаружила застрял застряла пойду отвечу ненадолго меломан
 """.split())
+
+
+def _is_not_name(word):
+    word = word.casefold().replace("ё", "е")
+    # «по-другому», «кто-нибудь», «гулять», «покататься» are never names.
+    return (word in _NOT_NAME or word.startswith("по-")
+            or word.endswith(("-то", "-нибудь", "ть", "ться")))
 
 
 def _read_name_token(value):
@@ -70,7 +101,7 @@ def _name_value(value):
     if parsed is None:
         return None
     name, remainder = parsed
-    if name.casefold().replace("ё", "е") in _NOT_NAME:
+    if _is_not_name(name):
         return None
     # Proper compound names and surnames can contain several Unicode words.
     for _ in range(3):
@@ -80,7 +111,7 @@ def _name_value(value):
         if not component or not component[0]:
             break
         word = component[0]
-        if word.casefold().replace("ё", "е") in _NOT_NAME:
+        if _is_not_name(word):
             break
         if not (word[0].isupper() or (word[0].isalpha() and not word[0].islower())):
             break
@@ -100,18 +131,57 @@ def _name_value(value):
     return name, remainder
 
 
-def parse_introduction(text):
+def _correction_of(text, known_name):
+    """«не Дина, а Вера» names someone only when Дина is the remembered name."""
+    match = re.fullmatch(r"не\s+(.{1,60}?)\s*,?\s+а\s+(.{1,60}?)[\s.!]*", text, re.I)
+    if not known_name or not match or match[1].casefold() != known_name.casefold():
+        return None
+    parsed = _name_value(match[2])
+    if parsed is None or parsed[1].strip():
+        return None
+    return parsed[0], ""
+
+
+def _inverted_introduction(text):
+    match = _INVERTED.match(text)
+    if not match:
+        return None
+    parsed = _name_value((match["middle"] or match["first"]).strip())
+    if parsed is None or parsed[1].strip():
+        return None
+    remainder = _TRAILING_FILLER.sub("", text[match.end():])
+    if remainder.lstrip().startswith("?"):
+        return None
+    # «меня Дана зовут гулять» is an invitation, not an introduction.
+    if remainder.strip(" ,.!;:)") and not re.match(r"^\s*[,!.;)]|^\s+(?:а|и|я|мне)\s+", remainder):
+        return None
+    return parsed[0], remainder.strip(" ,.!;:)")
+
+
+def parse_introduction(text, known_name=None):
     """Return (name, remaining text) only for a direct first-person statement.
 
     Quotes about somebody else, questions and a negated name never update memory.
     Names are Unicode text, so this works for unseen names without a name list.
     """
     text = unicodedata.normalize("NFC", text).strip()
-    text = _PREFACE.sub("", text)
-    explicit = _EXPLICIT.match(text)
-    short = re.match(r"^я\s+", text, re.I) if explicit is None else None
-    if not explicit and not short:
-        return None
+    naming = _NAMING_PREFACE.sub("", text)
+    corrected = _correction_of(naming, known_name)
+    if corrected:
+        return corrected
+    # «меня не Дина зовут, а Вера»
+    naming = re.sub(r"^меня\s+не\s+[\w-]+\s+зовут\s*,?\s*а\s+(?=[^,.!?;:]+$)", "меня зовут ", naming, flags=re.I)
+    explicit = _EXPLICIT.match(naming)
+    if explicit is None:
+        inverted = _inverted_introduction(naming)
+        if inverted:
+            return inverted
+        text = _PREFACE.sub("", text)
+        short = re.match(r"^я\s+", text, re.I)
+        if not short:
+            return None
+    else:
+        text, short = naming, None
     tail = text[(explicit or short).end():].lstrip()
     negative = re.match(r"не\s+", tail, re.I)
     if negative:
@@ -129,6 +199,7 @@ def parse_introduction(text):
     if parsed is None:
         return None
     name, remainder = parsed
+    remainder = _TRAILING_FILLER.sub("", remainder)
     if remainder.lstrip().startswith("?"):
         return None
     if re.match(r"^\s*или\b|^\s*,?\s*(?:да|верно|правда|правильно|не так ли)\s*\?", remainder, re.I):
@@ -144,6 +215,10 @@ def parse_introduction(text):
         if (raw.islower() or raw.isupper()) and re.search(
             r"(?:аю|яю|ую|ею|юсь|ился|илась|лся|лась|ешь|ете|ать|ять|ить)$", raw.casefold()):
             return None
+    # «я купил, ...» is a story. Names such as «Павел» stay valid when capitalized.
+    if short and remainder.strip(" ,.!;:") and tail.split()[0].islower() and re.search(
+            r"(?:ал|ял|ил|ыл|ул|ел|шел|ала|яла|ила|ыла|ула|шла)$", name.casefold()):
+        return None
     if short and remainder.strip(" ,.!;:"):
         # Keep the shorthand narrow: a following clause must have a clear boundary.
         if not re.match(r"^\s*[,!.;]|^\s+(?:а|и)\s+", remainder):
