@@ -21,7 +21,7 @@ from .edge import edge_reply, late_edge_reply
 from .casual import casual_reply
 from .facts import fact_reply
 from .talk import early_talk_reply, talk_reply
-from .jury import jury_reply, late_jury_reply, memory_reply
+from .jury import early_reply, jury_reply, late_jury_reply
 from .followup import (anchor, arithmetic_followup, classify, followup_reply, weak,
                        what_if_condition, what_if_question, CLARIFY)
 from .topic_fallbacks import CASUAL_FALLBACK, TOPIC_FOLLOWUPS, topic_fallback
@@ -168,7 +168,8 @@ def _edge_out(edge):
 
 def _jury_out(found):
     return {"text": found["text"], "intent": found["intent"], "topic": found["topic"], "concepts": [],
-            "facts": [], "fallback": found["intent"] in ("honest_unknown", "clarification"), "updates": {},
+            "facts": [], "fallback": found["intent"] in ("honest_unknown", "clarification"),
+            "updates": found.get("updates", {}),
             "trace": [found["topic"]]}
 
 
@@ -222,7 +223,7 @@ def generate(question, state, db_path, seed=None, *, corpus_path=None, corpus_sn
         return {"text": text, "intent": "clarification", "topic": None,
                 "concepts": [], "facts": [], "fallback": False, "updates": {},
                 "trace": [f"gibberish: {noise.kind}; script={noise.script}"]}
-    own = memory_reply(question, state)
+    own = early_reply(question, state)
     if own is not None:
         return _chat_style(_jury_out(own))
     edge = edge_reply(question, state) if isinstance(question, str) else None

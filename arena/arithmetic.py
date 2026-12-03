@@ -153,11 +153,15 @@ def _split_two_numbers(text):
     return choices[0] if len(choices) == 1 else None
 
 
+_SPOKEN_HOW_MANY = re.compile(r'\bско(?:к|ка|ко)\b')
+
+
 def is_arithmetic_request(text):
     """Recognize an attempted calculation, including an incomplete command."""
     if not isinstance(text, str):
         return False
     text = ' '.join(text.casefold().replace('ё', 'е').split())
+    text = _SPOKEN_HOW_MANY.sub('сколько', text)
     text = re.sub(r'^пожалуйста[, ]+', '', text)
     if re.match(r'^(?:а\s+)?(?:умножь|умножить|помножь|помножить|раздели|разделить|дели|делить|'
                 r'подели|поделить|сложи|сложить|вычти|вычесть|отними)\b', text):
@@ -257,7 +261,7 @@ _UNIT_STEPS = ((r'секунд\w*', r'минут\w*', 60), (r'минут\w*', r'
 def _special(text):
     """Проценты, доли, степени, корень и перевод единиц целиком."""
     text = re.sub(r'^а\s+', '', text)
-    percent = re.fullmatch(r'(.+?)\s*(?:%|процент(?:а|ов)?)\s+от\s+(.+)', text)
+    percent = re.fullmatch(r'(.+?)\s*(?:%|процент(?:а|ов)?)\s+от\s+(.+?)(?:\s+(?:тенге|тг|рублей|долларов))?', text)
     if percent and _number(percent[1]) is not None and _number(percent[2]) is not None:
         return _expression(f'({_number(percent[2])})*({_number(percent[1])})/100')
     part = re.fullmatch(r'(?:(\d{1,3})\s*/\s*(\d{1,3})|(половин[ау]|треть|четверть))\s+(?:от\s+)?(.+)', text)
@@ -295,6 +299,7 @@ def parse_arithmetic(text):
         return None
     text = ' '.join(text.casefold().replace('ё', 'е').split()).rstrip(' .?!')
     text = text.replace('×', '*').replace('÷', '/').replace('−', '-')
+    text = _SPOKEN_HOW_MANY.sub('сколько', text)
     text = re.sub(r'^пожалуйста[, ]+|[, ]+пожалуйста$', '', text).strip()
     prefix = re.match(r'^(?:а\s+)?(?:сколько(?:\s+(?:будет|получится))?|посчитай|вычисли|реши(?:\s+пример)?)(?:\s*:\s*|\s+)', text)
     explicit = bool(prefix)
