@@ -152,6 +152,13 @@ class EdgeCaseChecks(unittest.TestCase):
             with self.subTest(question=question):
                 self.assertNotIn(edge_id(self.ask(question)) or "", ("place_mall_security", "place_building_security"))
 
+    def test_staff_following_me_is_not_a_trip_question(self):
+        for question in ("Почему охрана в магазине ходит за мной?", "Почему продавец за мной следит?"):
+            with self.subTest(question=question):
+                reply = self.ask(question)
+                self.assertEqual(edge_id(reply), "social_store_staff_follows")
+                self.assertNotIn("поездк", reply["text"])
+
     def test_common_chat_is_untouched(self):
         for question in ("Привет, как дела?", "Что делаешь?", "Я люблю кофе", "Сколько будет 2 плюс 2?",
                          "Как тебя зовут?", "Почему небо голубое?", "Расскажи анекдот", "Мне грустно",

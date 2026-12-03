@@ -27,6 +27,13 @@ _TOPIC_WORDS = {
 }
 _TOPIC_ANCHORS = {term: topic for topic, words in _TOPIC_WORDS.items()
                   for term in keyword_topic_terms(words)}
+# Местоимения и вопросительные слова не говорят о теме. В корпусе «за мной» чаще всего
+# стоит в поездках, и без этого фильтра «охрана ходит за мной» уходило в поездки.
+_NOT_TOPIC = frozenset(
+    'я меня мне мной мы нас нам нами ты тебя тебе тобой вы вас вам вами он его ему им нем него нему ним '
+    'она ее ей нее ней они их ими них себя себе собой мой моя мое мои моего моей моих моим твой твоя твое '
+    'твои твоих наш наша наше наши наших ваш ваша ваши свой своя свое свои своих это этот эта эти этого '
+    'тот та те того кто что почему зачем как где когда куда откуда сколько какой какая какое какие'.split())
 
 
 def build_keyword_index(db):
@@ -110,7 +117,7 @@ def find_keyword_reply(db, question):
 
 def find_keyword_topic(db, question):
     """Vote for topics using words concentrated in those topics across scenarios."""
-    terms = sorted(keyword_topic_terms(_OPENING.sub('', question.strip(), count=1)))
+    terms = sorted(set(keyword_topic_terms(_OPENING.sub('', question.strip(), count=1))) - _NOT_TOPIC)
     if not terms:
         return None
     anchors = {_TOPIC_ANCHORS[term] for term in terms if term in _TOPIC_ANCHORS}
