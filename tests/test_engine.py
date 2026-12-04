@@ -70,7 +70,8 @@ class EngineChecks(unittest.TestCase):
         positive = self.reply("Почему ты не любишь чай?")
         self.assertIn("Я люблю чай", positive["text"])
         negative = self.reply("Почему ты любишь кофе?")
-        self.assertIn("не очень люблю кофе", negative["text"])
+        self.assertIn("likes_coffee", negative["facts"])
+        self.assertNotIn("не очень", negative["text"])
         self.assertIn("likes_programming", self.reply("Как относишься к программированию?")["facts"])
         self.assertIn("likes_tea", self.reply("Между кофе и чаем что предпочитаешь?")["facts"])
 

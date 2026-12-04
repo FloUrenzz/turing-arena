@@ -734,8 +734,8 @@
       "subject": "self",
       "predicate": "likes",
       "object": "coffee",
-      "value": -1,
-      "reason": "Мне не очень нравится его горечь."
+      "value": 0.5,
+      "reason": "Без него по утрам тяжело."
     },
     {
       "id": "likes_music",
@@ -781,7 +781,7 @@
       "id": "name",
       "subject": "self",
       "predicate": "name",
-      "object": "Саша",
+      "object": "Ержан",
       "value": 0,
       "reason": ""
     },

@@ -22,6 +22,7 @@ from .casual import casual_reply
 from .facts import fact_reply
 from .talk import early_talk_reply, talk_reply
 from .jury import early_reply, jury_reply, late_jury_reply
+from .bio import bio_reply
 from .followup import (anchor, arithmetic_followup, classify, followup_reply, weak,
                        what_if_condition, what_if_question, CLARIFY)
 from .topic_fallbacks import CASUAL_FALLBACK, TOPIC_FOLLOWUPS, topic_fallback
@@ -223,7 +224,7 @@ def generate(question, state, db_path, seed=None, *, corpus_path=None, corpus_sn
         return {"text": text, "intent": "clarification", "topic": None,
                 "concepts": [], "facts": [], "fallback": False, "updates": {},
                 "trace": [f"gibberish: {noise.kind}; script={noise.script}"]}
-    own = early_reply(question, state)
+    own = early_reply(question, state) or bio_reply(question, state)
     if own is not None:
         return _chat_style(_jury_out(own))
     edge = edge_reply(question, state) if isinstance(question, str) else None

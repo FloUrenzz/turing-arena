@@ -27,7 +27,7 @@ class DataChecks(unittest.TestCase):
         self.assertEqual(validate_database(destination), expected)
         connection = sqlite3.connect(destination)
         try:
-            self.assertEqual(connection.execute("SELECT object FROM facts WHERE id='name'").fetchone()[0], 'Саша')
+            self.assertEqual(connection.execute("SELECT object FROM facts WHERE id='name'").fetchone()[0], 'Ержан')
             self.assertEqual(connection.execute("SELECT topic FROM knowledge WHERE id='rainbow_cause'").fetchone()[0], 'rainbow')
         finally:
             connection.close()

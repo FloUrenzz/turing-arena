@@ -25,9 +25,9 @@ class IntroductionChecks(unittest.TestCase):
             result = self.answer(question)
             self.assertFalse(result['fallback'], question)
             self.assertNotEqual(result['intent'], 'identity', question)
-            self.assertNotEqual(result['text'], 'Саша', question)
+            self.assertNotEqual(result['text'], 'Ержан', question)
         for question in ('А тебя как?', 'Тебя как зовут?', 'Как тебя зовут?'):
-            self.assertEqual(self.answer(question)['text'], 'Саша', question)
+            self.assertEqual(self.answer(question)['text'], 'Ержан', question)
 
     def test_unseen_names_across_alphabets_and_word_orders(self):
         # Names deliberately not taken from any corpus or name dictionary.

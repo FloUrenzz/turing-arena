@@ -16,8 +16,8 @@ class ComposedTurnsTests(unittest.TestCase):
         return generate(text, state or initial_state(), self.db, seed=2)
 
     def test_two_independent_answers_in_order(self):
-        self.assertEqual(self.ask("Как тебя зовут? И сколько будет девять плюс восемь?")["text"], "Саша. 17")
-        self.assertEqual(self.ask("Сколько будет три плюс два? А как тебя зовут?")["text"], "5. Саша")
+        self.assertEqual(self.ask("Как тебя зовут? И сколько будет девять плюс восемь?")["text"], "Ержан. 17")
+        self.assertEqual(self.ask("Сколько будет три плюс два? А как тебя зовут?")["text"], "5. Ержан")
 
     def test_text_count_and_math_have_distinguishable_numbers(self):
         self.assertEqual(self.ask("Сколько букв в слове «окно»? И сколько будет 8 плюс 3?")["text"],
@@ -60,20 +60,20 @@ class ComposedTurnsTests(unittest.TestCase):
             self.assertEqual(reply["updates"]["user_preferences"], {cid: value})
             self.assertEqual(reply["facts"], ["likes_" + cid])
             state = apply_reply(state, q, reply)
-        self.assertEqual(self.ask("Что мы оба любим?", state)["text"], "Мы оба любим музыку")
+        self.assertEqual(self.ask("Что мы оба любим?", state)["text"], "Мы оба любим музыку и кофе")
 
     def test_combined_smalltalk_keeps_its_dedicated_reply(self):
         self.assertEqual(self.ask("Что делаешь? Как день прошёл?")["text"],
                          "Да ничё особенного. День прошёл нормально. А у тебя?")
 
     def test_quoted_slot_does_not_hide_the_next_task(self):
-        self.assertEqual(self.ask("Назови первую букву слова «июль»? Как тебя зовут?")["text"], "и. Саша")
+        self.assertEqual(self.ask("Назови первую букву слова «июль»? Как тебя зовут?")["text"], "и. Ержан")
         self.assertIn("2", self.ask("Как тебя зовут? Сколько слов в строке «как? куда?»")["text"])
 
     def test_explicit_recall_uses_actual_preceding_message(self):
         state = apply_reply(initial_state(), "Как тебя зовут?", self.ask("Как тебя зовут?"))
         r = self.ask("Сколько будет 23 минус 4? Что ты ответил на моё предыдущее сообщение?", state)
-        self.assertEqual(r["text"], "19. Саша")
+        self.assertEqual(r["text"], "19. Ержан")
 
     def test_preference_scope_and_corrections(self):
         for q in ("Я люблю читать рассказы про кофе.", "Я люблю песню «Дождь»."):
